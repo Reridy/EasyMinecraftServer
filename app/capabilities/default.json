@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "화면은 앱의 명령을 부르고 알림을 듣기만 한다.",
+  "windows": ["main"],
+  "permissions": ["core:event:default"]
+}
