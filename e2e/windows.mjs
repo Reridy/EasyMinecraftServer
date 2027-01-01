@@ -39,6 +39,19 @@ const fake = createServer((request, response) => {
 await new Promise((ready) => fake.listen(0, "127.0.0.1", ready));
 const repo = `http://127.0.0.1:${fake.address().port}/repo`;
 
+/** 화면에 연결하지 못하면 바탕 화면과 프로세스 목록을 남긴다. */
+function explainNoScreen(app, problem) {
+  console.log("연결 오류:", problem?.message, "\n앱 종료 코드:", app.exitCode);
+  const names = "msedgewebview2.exe|EasyMinecraftServer.exe";
+  console.log(powershell(`Get-CimInstance Win32_Process | ? Name -match '${names}' | % { $_.CommandLine }`));
+  const image = join(process.cwd(), shots, "desktop.png");
+  powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+    $i.Save('${image}')`);
+}
+
 async function open(port) {
   const env = {
     ...process.env,
@@ -46,8 +59,16 @@ async function open(port) {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
   };
   const app = spawn(exe, { env, stdio: "ignore" });
-  let browser;
-  await until("앱 화면", async () => (browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)));
+  let browser, problem;
+  const connect = async () => {
+    const failed = (error) => void (problem = error);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 10_000 }).catch(failed);
+    return browser;
+  };
+  await until("앱 화면", connect).catch((error) => {
+    explainNoScreen(app, problem);
+    throw error;
+  });
   const page = browser.contexts()[0].pages()[0];
   page.setDefaultTimeout(20_000);
   await page.waitForSelector("aside");

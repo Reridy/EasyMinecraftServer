@@ -38,7 +38,7 @@ jobs:
       - name: Build the installer
         shell: bash
         run: |
-          mkdir -p artifacts/test
+          mkdir -p artifacts
           npm run tauri build
           cp target/release/bundle/nsis/*-setup.exe artifacts/EasyMinecraftServer-setup.exe
           rm target/release/bundle/nsis/*
@@ -46,19 +46,33 @@ jobs:
         shell: bash
         run: |
           npm run tauri build -- --config '{"version":"99.0.0"}'
-          cp target/release/bundle/nsis/*-setup.exe artifacts/test/newer-setup.exe
+          cp target/release/bundle/nsis/*-setup.exe artifacts/newer-setup.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: EasyMinecraftServer-setup, path: artifacts/EasyMinecraftServer-setup.exe, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: test-newer-setup, path: artifacts/newer-setup.exe, if-no-files-found: error, retention-days: 1 }
+
+  windows-app:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts, merge-multiple: true }
       - name: Use the installed app like a person
-        run: node e2e/windows.mjs artifacts/EasyMinecraftServer-setup.exe artifacts/test/newer-setup.exe 99.0.0 artifacts/screens
+        run: node e2e/windows.mjs artifacts/EasyMinecraftServer-setup.exe artifacts/newer-setup.exe 99.0.0 artifacts/screens
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens, path: artifacts/screens, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v4
-        with: { name: EasyMinecraftServer-setup, path: artifacts/EasyMinecraftServer-setup.exe, if-no-files-found: error }
 
   # main에 합친 버전이 아직 릴리스되지 않았으면 올린다. 앱의 업데이트 확인이 이것을 본다.
   release:
     if: github.event_name == 'push'
-    needs: [linux, windows]
+    needs: [linux, windows, windows-app]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
