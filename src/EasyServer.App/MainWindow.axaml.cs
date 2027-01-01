@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
+using EasyServer.Core;
 
 namespace EasyServer.App;
 
@@ -17,6 +18,7 @@ public sealed partial class MainWindow : Window
             vm.Services.OpenUrl = url => _ = Launcher.LaunchUriAsync(new Uri(url));
             vm.Services.OpenFolder = path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             vm.Services.ShowDialog = dialog => new DialogWindow { DataContext = dialog }.ShowDialog<bool>(this);
+            vm.Services.Recycle = folder => RecycleBin.SendAsync(folder, TryGetPlatformHandle()?.Handle ?? 0);
             vm.Services.Copy = text => Clipboard?.SetTextAsync(text) ?? Task.CompletedTask;
         };
     }
