@@ -12,12 +12,15 @@ public static partial class Whitelist
     {
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(serverFolder, "whitelist.json")));
-            return [.. doc.RootElement.EnumerateArray().Select(e => e.GetProperty("name").GetString()!)];
+            return LiveFile.Read<IReadOnlyList<string>>(Path.Combine(serverFolder, "whitelist.json"), text =>
+            {
+                using var doc = JsonDocument.Parse(text);
+                return [.. doc.RootElement.EnumerateArray().Select(e => e.GetProperty("name").GetString()!)];
+            });
         }
         catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            return []; // 아직 없거나 서버가 쓰는 중이다.
+            return []; // 서버를 켜기 전이라 아직 없거나 손으로 고치다 형식이 깨졌다.
         }
     }
 

@@ -99,7 +99,7 @@ public sealed partial class ServerProcess(ServerInfo info, string javaPath)
     public static int ReadPort(string folder)
     {
         var file = Path.Combine(folder, "server.properties");
-        return File.Exists(file) && int.TryParse(ServerProperties.Get(File.ReadAllText(file), "server-port"), out var port)
+        return File.Exists(file) && int.TryParse(LiveFile.Read(file, text => ServerProperties.Get(text, "server-port")), out var port)
             ? port : 25565;
     }
 
