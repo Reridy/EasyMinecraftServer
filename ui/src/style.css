@@ -60,7 +60,7 @@ main { min-width: 0; min-height: 0; overflow: auto; }
 .create select { min-width: 180px; }
 
 .server { height: 100%; min-height: 520px; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
-.server > div:empty { display: none; }
+.server > div:not(.console):empty { display: none; }
 .server header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .server header .row { gap: 12px; }
 .state { white-space: nowrap; }
