@@ -11,7 +11,7 @@ namespace EasyServer.App;
 public sealed class ConsoleView : ListBox
 {
     private INotifyCollectionChanged? _source;
-    private bool _scrollQueued;
+    private bool _scrollQueued, _following = true;
 
     public ConsoleView()
     {
@@ -27,6 +27,7 @@ public sealed class ConsoleView : ListBox
         {
             if (e.Container is ListBoxItem item) (item.Padding, item.MinHeight) = (new Thickness(8, 1), 0);
         };
+        AddHandler(ScrollViewer.ScrollChangedEvent, OnScrolled);
     }
 
     protected override Type StyleKeyOverride => typeof(ListBox);
@@ -40,15 +41,23 @@ public sealed class ConsoleView : ListBox
         if (_source is not null) _source.CollectionChanged += OnItems;
     }
 
+    private void OnScrolled(object? sender, ScrollChangedEventArgs e)
+    {
+        if (Scroll is not { } s) return;
+        // 줄이 늘거나 오류 안내로 칸이 줄어 바닥에서 멀어진 것은, 사용자가 위로 올린 것이 아니다.
+        if (s.Offset.Y + s.Viewport.Height >= s.Extent.Height - 1) _following = true;
+        else if (e.OffsetDelta.Y < 0 && !_scrollQueued) _following = false;
+    }
+
     private void OnItems(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        // 사용자가 위로 올려 읽는 중이면 따라가지 않는다.
-        if (_scrollQueued || Scroll is { } s && s.Offset.Y + s.Viewport.Height < s.Extent.Height - 40) return;
+        if (e.Action == NotifyCollectionChangedAction.Reset) _following = true;
+        if (_scrollQueued || !_following) return;
         _scrollQueued = true;
         Dispatcher.UIThread.Post(() =>
         {
             _scrollQueued = false;
-            if (ItemCount > 0) ScrollIntoView(ItemCount - 1);
+            if (_following && ItemCount > 0) ScrollIntoView(ItemCount - 1);
         }, DispatcherPriority.Background);
     }
 }

@@ -161,12 +161,13 @@ public sealed partial class ServerViewModel : ObservableObject
         _invite?.Cancel();
     }
 
-    private void OnOutput(string line)
+    internal void OnOutput(string line)
     {
         _incoming.Enqueue(line);
         // 줄마다 화면을 갱신하면 로그가 쏟아질 때 멈추므로 모아서 한 번에 넣는다.
+        // 타이머는 만든 스레드에 묶이므로, 이 백그라운드 스레드가 아니라 화면 스레드에서 만들어야 울린다.
         if (Interlocked.Exchange(ref _flushQueued, 1) == 0)
-            DispatcherTimer.RunOnce(Flush, TimeSpan.FromMilliseconds(100));
+            Dispatcher.UIThread.Post(() => DispatcherTimer.RunOnce(Flush, TimeSpan.FromMilliseconds(100)));
     }
 
     private void Flush()

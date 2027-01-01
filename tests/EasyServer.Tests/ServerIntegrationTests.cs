@@ -1,6 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.VisualTree;
+using EasyServer.App;
 
 namespace EasyServer.Tests;
 
@@ -68,6 +72,39 @@ public sealed class ServerIntegrationTests
             Assert.True(await server.StopAsync(TimeSpan.FromSeconds(60)), Tail());
         }
         finally { server.Kill(); }
+
+        await CheckConsoleOnScreenAsync(temp.Paths);
+    }
+
+    /// <summary>실제 창에서 시작을 눌러 서버 출력이 화면의 콘솔 목록까지 오는지 본다.</summary>
+    private static async Task CheckConsoleOnScreenAsync(AppPaths paths)
+    {
+        var session = HeadlessUnitTestSession.StartNew(typeof(ScreenTests.HeadlessApp));
+        try { await session.Dispatch(ShowAsync, CancellationToken.None); }
+        // 여기는 화면 스레드에서 이어질 수 있고, 그 스레드에서 정리하면 자기 자신을 기다리며 멈춘다.
+        finally { await Task.Run(session.Dispose); }
+
+        async Task<bool> ShowAsync()
+        {
+            var main = new MainViewModel(new Services(paths));
+            var window = new MainWindow { DataContext = main };
+            window.Show();
+            var server = Assert.Single(main.Servers);
+            try
+            {
+                await server.StartCommand.ExecuteAsync(null);
+                Assert.Null(server.Error);
+                for (var i = 0; i < 1800 && !server.Console.Any(l => l.Contains("]: Done (")); i++) await Task.Delay(100);
+                Assert.Contains(server.Console, l => l.Contains("]: Done ("));
+                await Task.Delay(300);
+                ScreenTests.Capture(window, "real-server");
+                var console = Assert.Single(window.GetVisualDescendants().OfType<ConsoleView>());
+                Assert.Contains(console.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("]: Done (") == true);
+                Assert.True(await server.StopForExitAsync());
+            }
+            finally { server.ForceStopCommand.Execute(null); }
+            return true;
+        }
     }
 
     /// <summary>모장 서비스가 막혔다는 기록이 있을 때만 false. 그 밖의 실패는 시험 실패다.</summary>
