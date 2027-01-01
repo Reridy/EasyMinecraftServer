@@ -16,6 +16,7 @@ public sealed partial class MainWindow : Window
             if (DataContext is not MainViewModel vm) return;
             vm.Services.OpenUrl = url => _ = Launcher.LaunchUriAsync(new Uri(url));
             vm.Services.OpenFolder = path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            vm.Services.ShowDialog = dialog => new DialogWindow { DataContext = dialog }.ShowDialog<bool>(this);
             vm.Services.Copy = text => Clipboard?.SetTextAsync(text) ?? Task.CompletedTask;
         };
     }

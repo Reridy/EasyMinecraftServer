@@ -25,6 +25,25 @@ public static class ServerProperties
             ? line[(line.IndexOf('=') + 1)..].Trim()
             : null;
 
+    /// <summary>파일에 적힌 값에서 \uXXXX 같은 이스케이프를 푼다.</summary>
+    public static string Unescape(string value)
+    {
+        var sb = new StringBuilder();
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] != '\\' || i + 1 == value.Length) { sb.Append(value[i]); continue; }
+            var c = value[++i];
+            if (c == 'u' && i + 4 < value.Length
+                && ushort.TryParse(value.AsSpan(i + 1, 4), System.Globalization.NumberStyles.AllowHexSpecifier, null, out var code))
+            {
+                sb.Append((char)code);
+                i += 4;
+            }
+            else sb.Append(c switch { 'n' => '\n', 't' => '\t', 'r' => '\r', _ => c });
+        }
+        return sb.ToString();
+    }
+
     private static string? KeyOf(string line)
     {
         var equals = line.IndexOf('=');

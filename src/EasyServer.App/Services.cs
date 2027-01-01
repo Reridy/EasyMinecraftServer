@@ -25,5 +25,8 @@ public sealed class Services
     /// <summary>창이 채워 넣는 화면 기능.</summary>
     public Action<string> OpenUrl { get; set; } = _ => { };
     public Action<string> OpenFolder { get; set; } = _ => { };
+    /// <summary>창을 띄우고 확인을 눌렀으면 true.</summary>
+    public Func<DialogViewModel, Task<bool>> ShowDialog { get; set; } = _ => Task.FromResult(false);
+    public Func<string, Task> Recycle { get; set; } = RecycleBin.SendAsync;
     public Func<string, Task> Copy { get; set; } = _ => Task.CompletedTask;
 }

@@ -10,7 +10,7 @@ public sealed partial class MainViewModel : ObservableObject
     public MainViewModel(Services services)
     {
         Services = services;
-        foreach (var info in services.Store.List()) Servers.Add(new ServerViewModel(services, info));
+        foreach (var info in services.Store.List()) Add(info);
         if (Servers.Count > 0) Selected = Servers[0];
         else ShowCreate();
     }
@@ -35,13 +35,30 @@ public sealed partial class MainViewModel : ObservableObject
         Page = _create ??= new CreateViewModel(Services, info =>
         {
             _create = null;
-            var server = new ServerViewModel(Services, info);
-            Servers.Add(server);
-            Selected = server;
+            Selected = Add(info);
         });
     }
 
     private CreateViewModel? _create;
+
+    public ServerViewModel Add(ServerInfo info)
+    {
+        var server = new ServerViewModel(Services, info);
+        server.Duplicated += copy => Add(copy);
+        server.Deleted += () => Remove(server);
+        Servers.Add(server);
+        return server;
+    }
+
+    private void Remove(ServerViewModel server)
+    {
+        var index = Servers.IndexOf(server);
+        var wasShown = Page == server;
+        Servers.Remove(server);
+        if (!wasShown) return;
+        if (Servers.Count > 0) Selected = Servers[Math.Min(index, Servers.Count - 1)];
+        else ShowCreate();
+    }
 
     public bool IsAnyServerOn => Servers.Any(s => s.State != ServerState.Stopped);
 
@@ -50,6 +67,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var stopped = await Task.WhenAll(Servers.Select(s => s.StopForExitAsync()));
         if (stopped.Contains(false)) return false;
+        await Task.WhenAll(Servers.ToList().Select(s => s.FinishWorkAsync()));
         await Services.Agent.StopAsync();
         return true;
     }

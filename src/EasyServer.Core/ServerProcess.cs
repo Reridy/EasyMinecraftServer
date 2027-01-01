@@ -22,6 +22,12 @@ public sealed partial class ServerProcess(ServerInfo info, string javaPath)
     public event Action<ServerState>? StateChanged;
     public event Action<FriendlyException>? Problem;
 
+    /// <summary>다음에 켤 때 쓸 정보를 바꾼다.</summary>
+    public void Update(ServerInfo updated)
+    {
+        lock (_gate) info = updated;
+    }
+
     public void Start()
     {
         lock (_gate)
@@ -156,7 +162,7 @@ public sealed partial class ServerProcess(ServerInfo info, string javaPath)
     {
         if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port))
             throw new FriendlyException($"{port}번 포트를 다른 프로그램이 이미 쓰고 있습니다.",
-                "이미 켜진 마인크래프트 서버를 끄거나, 서버 폴더의 server.properties에서 server-port를 바꾸세요.");
+                "이미 켜진 마인크래프트 서버를 끄거나, 서버 목록에서 우클릭한 뒤 설정에서 포트를 바꾸세요.");
     }
 
     private static void CheckMemory(int memoryMb)
@@ -164,7 +170,7 @@ public sealed partial class ServerProcess(ServerInfo info, string javaPath)
         if (SystemMemory.Read() is { } memory && memory.Available < memoryMb)
             throw new FriendlyException(
                 $"지금 쓸 수 있는 메모리({memory.Available / 1024.0:0.0}GB)가 서버에 정한 메모리({memoryMb / 1024.0:0.0}GB)보다 적습니다.",
-                "다른 프로그램을 끄고 다시 시작하거나, 서버 폴더의 easyserver.json에서 MemoryMb를 줄이고 앱을 다시 켜세요.");
+                "다른 프로그램을 끄고 다시 시작하거나, 서버 목록에서 우클릭한 뒤 설정에서 메모리를 줄이세요.");
     }
 
     [GeneratedRegex(@"\]: Done \([\d.,]+s\)!")] private static partial Regex ReadyLine();
