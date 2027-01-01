@@ -18,11 +18,14 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 export const button = (text: string, onclick: () => void, className = "") =>
   h("button", { type: "button", textContent: text, onclick, className });
 
+/** 마지막으로 그린 내용. 가린 주소가 문서에 남지 않게 요소의 속성으로 두지 않는다. */
+const drawn = new WeakMap<HTMLElement, string>();
+
 /** 바뀌었을 때만 다시 그려 선택 영역과 초점을 지킨다. */
 export function fill(parent: HTMLElement, key: unknown, draw: () => Child[]) {
   const next = JSON.stringify(key);
-  if (parent.dataset.drawn === next) return;
-  parent.dataset.drawn = next;
+  if (drawn.get(parent) === next) return;
+  drawn.set(parent, next);
   parent.replaceChildren(...draw().filter((c): c is Node | string => !!c));
 }
 
