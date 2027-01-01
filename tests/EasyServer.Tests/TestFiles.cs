@@ -12,7 +12,12 @@ public sealed class TempFolder : IDisposable
         // Windows는 방금 끝난 프로세스의 파일을 잠깐 잡고 있을 수 있다.
         for (var i = 0; ; i++)
             try { Directory.Delete(Path, true); return; }
-            catch (Exception e) when (i < 20 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(250); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // 여기서 예외를 던지면 시험의 진짜 실패 원인이 가려진다.
+                if (i == 20) { Console.WriteLine($"임시 폴더를 지우지 못함: {e.Message}"); return; }
+                Thread.Sleep(250);
+            }
     }
 }
 

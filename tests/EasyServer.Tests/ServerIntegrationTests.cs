@@ -33,38 +33,42 @@ public sealed class ServerIntegrationTests
         var server = new ServerProcess(info, java.ExecutablePath(info.JavaRelease));
         server.Output += _log.Enqueue;
 
-        await StartAsync(server);
-        Assert.Equal(port, server.Port);
-        using (var client = new TcpClient()) await client.ConnectAsync(IPAddress.Loopback, port);
-        Assert.Contains("포트", Assert.Throws<FriendlyException>(
-            new ServerProcess(info, java.ExecutablePath(info.JavaRelease)).Start).Cause);
+        try
+        {
+            await StartAsync(server);
+            Assert.Equal(port, server.Port);
+            using (var client = new TcpClient()) await client.ConnectAsync(IPAddress.Loopback, port);
+            Assert.Contains("포트", Assert.Throws<FriendlyException>(
+                new ServerProcess(info, java.ExecutablePath(info.JavaRelease)).Start).Cause);
 
-        FriendlyException? problem = null;
-        server.Problem += p => problem = p;
-        server.Send("whitelist add jeb_");
-        await WaitForLog("Added jeb_ to the whitelist");
-        Assert.Equal(["jeb_"], Whitelist.Read(info.Folder));
-        server.Send("whitelist add zz_no_such_zz_9");
-        await WaitForLog(LogDiagnosis.UnknownPlayer);
-        Assert.Contains("닉네임", problem?.Cause);
+            FriendlyException? problem = null;
+            server.Problem += p => problem = p;
+            server.Send("whitelist add jeb_");
+            await WaitForLog("Added jeb_ to the whitelist");
+            Assert.Equal(["jeb_"], Whitelist.Read(info.Folder));
+            server.Send("whitelist add zz_no_such_zz_9");
+            await WaitForLog(LogDiagnosis.UnknownPlayer);
+            Assert.Contains("닉네임", problem?.Cause);
 
-        server.Send("forceload add 0 0");
-        server.Send("setblock 0 100 0 minecraft:diamond_block");
-        await WaitForLog("Changed the block");
-        Assert.True(await server.StopAsync(TimeSpan.FromSeconds(60)), Tail());
-        Assert.Equal(ServerState.Stopped, server.State);
+            server.Send("forceload add 0 0");
+            server.Send("setblock 0 100 0 minecraft:diamond_block");
+            await WaitForLog("Changed the block");
+            Assert.True(await server.StopAsync(TimeSpan.FromSeconds(60)), Tail());
+            Assert.Equal(ServerState.Stopped, server.State);
 
-        // 서버가 파일을 다시 써도 안전 기본값과 한글 이름이 유지된다.
-        var saved = File.ReadAllText(properties);
-        Assert.Equal("true", ServerProperties.Get(saved, "online-mode"));
-        Assert.Equal("true", ServerProperties.Get(saved, "white-list"));
-        Assert.Equal("true", ServerProperties.Get(saved, "enforce-whitelist"));
+            // 서버가 파일을 다시 써도 안전 기본값과 한글 이름이 유지된다.
+            var saved = File.ReadAllText(properties);
+            Assert.Equal("true", ServerProperties.Get(saved, "online-mode"));
+            Assert.Equal("true", ServerProperties.Get(saved, "white-list"));
+            Assert.Equal("true", ServerProperties.Get(saved, "enforce-whitelist"));
 
-        _log.Clear();
-        await StartAsync(server);
-        server.Send("execute if block 0 100 0 minecraft:diamond_block run say BUILDING_FOUND");
-        await WaitForLog("BUILDING_FOUND");
-        Assert.True(await server.StopAsync(TimeSpan.FromSeconds(60)), Tail());
+            _log.Clear();
+            await StartAsync(server);
+            server.Send("execute if block 0 100 0 minecraft:diamond_block run say BUILDING_FOUND");
+            await WaitForLog("BUILDING_FOUND");
+            Assert.True(await server.StopAsync(TimeSpan.FromSeconds(60)), Tail());
+        }
+        finally { server.Kill(); }
     }
 
     private async Task StartAsync(ServerProcess server)
