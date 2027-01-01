@@ -49,14 +49,9 @@ impl Updater {
         Self { http, repo: repo.into() }
     }
 
-    /// 지금보다 새 버전이 있으면 돌려준다. 비공개 저장소라 키가 필요하다.
-    pub async fn check(&self, key: &str, current: &str) -> Result<Option<Update>> {
-        let response = self.get(&format!("{}/releases/latest", self.repo), key).send().await?;
-        if response.status() == StatusCode::NOT_FOUND {
-            // GitHub은 릴리스가 없을 때도, 키에 권한이 없을 때도 404라서 저장소가 보이는지로 구분한다.
-            accept(self.get(&self.repo, key).send().await?)?;
-            return Ok(None);
-        }
+    /// 지금보다 새 버전이 있으면 돌려준다.
+    pub async fn check(&self, current: &str) -> Result<Option<Update>> {
+        let response = self.get(&format!("{}/releases/latest", self.repo)).send().await?;
         let release: Release = accept(response)?.json().await?;
         let version = release.tag_name.trim_start_matches('v').to_owned();
         if parse_version(&version) <= parse_version(current) {
@@ -69,32 +64,26 @@ impl Updater {
     }
 
     /// 설치 파일을 받아 GitHub이 알려 준 SHA-256과 맞는지 확인하고 위치를 돌려준다.
-    pub async fn download(&self, update: &Update, key: &str, folder: &Path, progress: Progress<'_>) -> Result<PathBuf> {
+    pub async fn download(&self, update: &Update, folder: &Path, progress: Progress<'_>) -> Result<PathBuf> {
         let file = folder.join(INSTALLER);
-        let request = self.get(&update.url, key).header(header::ACCEPT, "application/octet-stream");
-        // 파일 저장소로 넘어갈 때 키는 함께 보내지 않는다(reqwest가 다른 주소로 가면 지운다).
+        let request = self.get(&update.url).header(header::ACCEPT, "application/octet-stream");
         save(accept(request.send().await?)?, &update.sha256, &file, progress).await?;
         Ok(file)
     }
 
-    fn get(&self, url: &str, key: &str) -> RequestBuilder {
-        self.http.get(url).bearer_auth(key).header("X-GitHub-Api-Version", "2022-11-28")
+    fn get(&self, url: &str) -> RequestBuilder {
+        self.http.get(url).header("X-GitHub-Api-Version", "2022-11-28")
     }
 }
 
 fn accept(response: Response) -> Result<Response> {
     match response.status() {
-        StatusCode::UNAUTHORIZED => Err(Friendly::new(
-            "GitHub 키가 맞지 않거나 기한이 지났습니다.",
-            "새 키를 만들어 '업데이트 키 넣기'에서 다시 넣으세요.",
-        )),
-        StatusCode::NOT_FOUND => Err(Friendly::new(
-            "이 키로는 앱 저장소를 볼 수 없습니다.",
-            "키를 만들 때 easyminecraftserver 저장소를 고르고 Contents를 Read-only로 정했는지 확인하세요.",
-        )),
+        StatusCode::NOT_FOUND => {
+            Err(Friendly::new("아직 공개된 릴리스가 없습니다.", "지금 쓰는 버전을 계속 쓰면 됩니다."))
+        }
         StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => Err(Friendly::new(
             "GitHub이 요청을 잠시 막았습니다.",
-            "몇 분 뒤 다시 시도하세요. 계속되면 키의 권한을 확인하세요.",
+            "한 시간 안에 너무 자주 확인했을 수 있습니다. 잠시 뒤 다시 시도하세요.",
         )),
         _ => Ok(response.error_for_status()?),
     }
@@ -188,7 +177,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn newer_release_is_downloaded_without_leaking_the_key() {
+    async fn newer_release_is_downloaded_and_verified() {
         let storage = serve(|_, _| b"installer".to_vec()).await;
         let to = format!(">{}/file", storage.url);
         let api = serve(move |path, _| match path {
@@ -197,32 +186,25 @@ pub(crate) mod tests {
         })
         .await;
         let updater = Updater::new(http_client(), format!("{}/repo", api.url));
-        let mut update = updater.check("KEY", "0.9.1").await.unwrap().unwrap();
+        let mut update = updater.check("0.9.1").await.unwrap().unwrap();
         assert_eq!((update.version.as_str(), update.notes.as_str()), ("0.10.0", "바뀐 점"));
-        assert!(updater.check("KEY", "0.10.0").await.unwrap().is_none());
+        assert!(updater.check("0.10.0").await.unwrap().is_none());
 
         update.url = format!("{}/asset", api.url);
         let temp = tempfile::tempdir().unwrap();
-        let file = updater.download(&update, "KEY", temp.path(), &|_| {}).await.unwrap();
+        let file = updater.download(&update, temp.path(), &|_| {}).await.unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"installer");
-        assert!(api.calls().iter().all(|c| c.head.contains("KEY")));
-        assert!(!storage.calls()[0].head.contains("KEY"));
 
         std::fs::remove_file(&file).unwrap();
         update.sha256 = "0".repeat(64);
-        assert!(updater.download(&update, "KEY", temp.path(), &|_| {}).await.is_err());
+        assert!(updater.download(&update, temp.path(), &|_| {}).await.is_err());
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0, "잘못된 파일이 남음");
     }
 
     #[tokio::test]
-    async fn missing_release_and_wrong_key_are_told_apart() {
-        let visible = serve(|path, _| if path == "/repo" { b"{}".to_vec() } else { vec![] }).await;
-        assert!(
-            Updater::new(http_client(), format!("{}/repo", visible.url)).check("KEY", "0.2.0").await.unwrap().is_none()
-        );
-        let hidden = serve(|_, _| vec![]).await;
-        let error =
-            Updater::new(http_client(), format!("{}/repo", hidden.url)).check("KEY", "0.2.0").await.unwrap_err();
-        assert!(error.cause.contains("키"));
+    async fn missing_release_is_explained() {
+        let server = serve(|_, _| vec![]).await;
+        let error = Updater::new(http_client(), format!("{}/repo", server.url)).check("0.2.0").await.unwrap_err();
+        assert!(error.cause.contains("릴리스"));
     }
 }

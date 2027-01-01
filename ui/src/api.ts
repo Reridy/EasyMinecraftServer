@@ -84,9 +84,6 @@ export const api = {
   addPlayer: (id: string, name: string) => invoke<void>("add_player", { id, name }),
   removePlayer: (id: string, name: string) => invoke<void>("remove_player", { id, name }),
   openEula: () => invoke<void>("open_eula"),
-  openNewKey: () => invoke<void>("open_new_key"),
-  hasUpdateKey: () => invoke<boolean>("has_update_key"),
-  saveUpdateKey: (key: string) => invoke<void>("save_update_key", { key }),
   checkUpdate: () => invoke<boolean>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
 };

@@ -16,7 +16,6 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
 const REPO: &str = "https://api.github.com/repos/Reridy/EasyMinecraftServer";
 const TITLE: &str = "EasyMinecraftServer";
 const EULA: &str = "https://www.minecraft.net/ko-kr/eula";
-const NEW_KEY: &str = "https://github.com/settings/personal-access-tokens/new?name=EasyMinecraftServer&description=EasyMinecraftServer%20update&contents=read&expires_in=365";
 
 type App<'a> = State<'a, Arc<Controller>>;
 
@@ -143,21 +142,6 @@ fn open_eula() {
     open_url(EULA);
 }
 
-#[tauri::command(async)]
-fn open_new_key() {
-    open_url(NEW_KEY);
-}
-
-#[tauri::command(async)]
-fn has_update_key(app: App) -> bool {
-    app.has_update_key()
-}
-
-#[tauri::command]
-async fn save_update_key(app: App<'_>, key: String) -> Result<()> {
-    app.save_update_key(&key).await
-}
-
 #[tauri::command]
 async fn check_update(app: App<'_>) -> Result<bool> {
     app.check_update().await
@@ -253,9 +237,6 @@ fn main() {
             cancel_invite,
             open_folder,
             open_eula,
-            open_new_key,
-            has_update_key,
-            save_update_key,
             check_update,
             install_update,
         ])

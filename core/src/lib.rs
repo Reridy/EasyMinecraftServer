@@ -14,7 +14,6 @@ pub mod playit;
 pub mod process;
 pub mod properties;
 pub mod recycle;
-pub mod secret;
 pub mod store;
 pub mod update;
 pub mod whitelist;

@@ -25,7 +25,7 @@ use crate::{
     paths::Paths,
     playit::Playit,
     process::{Event, ServerProcess, State, preflight},
-    recycle, secret,
+    recycle,
     store::{self, CreateRequest, ServerInfo, Settings, Store},
     update::{Update, Updater},
     whitelist,
@@ -556,29 +556,9 @@ impl Controller {
 
     // ── 앱 업데이트 ──
 
-    pub fn has_update_key(&self) -> bool {
-        secret::read(&self.paths).is_some()
-    }
-
-    /// 키가 통하는지 확인한 뒤에만 저장한다.
-    pub async fn save_update_key(&self, key: &str) -> Result<()> {
-        let key = key.trim();
-        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-            return Err(Friendly::new(
-                "GitHub 키의 형식이 아닙니다.",
-                "github_pat_ 로 시작하는 키 전체를 붙여 넣으세요.",
-            ));
-        }
-        let found = self.updater.check(key, &self.version).await?;
-        secret::save(&self.paths, key)?;
-        self.set_found(found);
-        Ok(())
-    }
-
-    /// 새 버전이 있으면 true. 키가 없으면 확인하지 않는다.
+    /// 새 버전이 있으면 true.
     pub async fn check_update(&self) -> Result<bool> {
-        let Some(key) = secret::read(&self.paths) else { return Ok(false) };
-        let found = self.updater.check(&key, &self.version).await?;
+        let found = self.updater.check(&self.version).await?;
         let any = found.is_some();
         self.set_found(found);
         Ok(any)
@@ -592,7 +572,7 @@ impl Controller {
     /// 새 설치 파일을 받아 위치를 돌려준다. 돌려준 뒤에는 서버를 켤 수 없으며, 설치를 시작하지 못했으면 `reopen`을 부른다.
     pub async fn prepare_update(&self) -> Result<PathBuf> {
         self.require_all_idle()?;
-        let (Some(update), Some(key)) = (self.update.lock().unwrap().found.clone(), secret::read(&self.paths)) else {
+        let Some(update) = self.update.lock().unwrap().found.clone() else {
             return Err(Friendly::new("받을 새 버전이 없습니다.", "업데이트 확인을 다시 누르세요."));
         };
         let set = |progress| {
@@ -607,7 +587,7 @@ impl Controller {
             state.progress = Some(0.0);
         }
         let _done = Finally(|| set(None));
-        let file = self.updater.download(&update, &key, &self.paths.root.join("update"), &|f| set(Some(f))).await?;
+        let file = self.updater.download(&update, &self.paths.root.join("update"), &|f| set(Some(f))).await?;
         // 먼저 막고 나서 확인해야, 받는 동안이나 확인 직후에 켠 서버를 놓치지 않는다.
         self.closing.store(true, SeqCst);
         if let Err(e) = self.require_all_idle() {

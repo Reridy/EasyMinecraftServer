@@ -26,11 +26,9 @@ async function until(what, check, seconds = 60) {
   throw new Error(`시간 초과: ${what}`);
 }
 
-// 비공개 GitHub 저장소를 흉내 낸다. 키가 맞아야만 릴리스와 파일을 준다.
-const key = "github_pat_test";
+// GitHub 릴리스를 흉내 낸다.
 const file = readFileSync(newer);
 const fake = createServer((request, response) => {
-  if (request.headers.authorization !== `Bearer ${key}`) return response.writeHead(401).end();
   if (request.url === "/repo/asset") return response.end(file);
   const digest = `sha256:${createHash("sha256").update(file).digest("hex")}`;
   const assets = [{ name: "EasyMinecraftServer-setup.exe", url: `${repo}/asset`, digest }];
@@ -151,16 +149,9 @@ try {
   assert.match(readFileSync(join(data, "servers", "server", "logs", "latest.log"), "utf8"), /Saving worlds[^]*All RegionFile I\/O tasks to complete/);
   log("창을 닫으면 월드를 저장하고 종료");
 
-  // 업데이트: 틀린 키는 거절하고, 맞는 키로 받아 설치한다
+  // 업데이트: 새 버전을 스스로 찾아 알리고, 누르면 받아 설치한다
   ({ app, browser, page } = await open(9223));
-  await page.getByRole("button", { name: "업데이트 확인" }).click();
-  await page.getByLabel("GitHub 키").fill("github_pat_wrong");
-  await page.getByRole("button", { name: "저장" }).click();
-  await page.getByText("GitHub 키가 맞지 않거나").waitFor();
-  await page.getByLabel("GitHub 키").fill(key);
-  await page.getByRole("button", { name: "저장" }).click();
   await page.getByText(`새 버전 ${newVersion}`).waitFor();
-  await page.locator("dialog").waitFor({ state: "detached" });
   await shot("update");
   const exited = new Promise((resolve) => app.once("exit", resolve));
   await page.getByRole("button", { name: "업데이트", exact: true }).click();
@@ -170,7 +161,7 @@ try {
   await until("새 버전이 스스로 켜짐", () => processes("EasyMinecraftServer") === 1, 60);
   log("업데이트 설치와 자동 재실행");
 
-  // 업데이트한 앱에서도 서버와 키가 그대로 있다
+  // 업데이트한 앱에서도 서버가 그대로 있다
   powershell("Stop-Process -Name EasyMinecraftServer -Force");
   await sleep(2000);
   ({ app, browser, page } = await open(9224));
@@ -179,7 +170,7 @@ try {
   await page.getByRole("button", { name: "업데이트 확인" }).click();
   await page.getByText("최신 버전입니다").waitFor();
   await shot("updated");
-  log("업데이트 뒤에도 서버와 키 유지");
+  log("업데이트 뒤에도 서버 유지");
 } catch (error) {
   await shot("failure").catch(() => {});
   writeFileSync(join(shots, "failure.txt"), `${error.stack}\n\n${await page.textContent("body").catch(() => "")}`);
