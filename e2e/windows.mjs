@@ -68,6 +68,7 @@ async function open(port) {
     explainNoScreen(app, problem);
     throw error;
   });
+  await until("앱 페이지", () => browser.contexts()[0]?.pages().length > 0);
   const page = browser.contexts()[0].pages()[0];
   page.setDefaultTimeout(20_000);
   await page.waitForSelector("aside");
