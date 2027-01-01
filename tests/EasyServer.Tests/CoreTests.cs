@@ -101,19 +101,24 @@ public sealed class CoreTests
         Assert.Contains("인터넷", FriendlyException.From(new HttpRequestException("x")).Cause);
 
     [Fact]
-    public async Task Files_are_readable_while_the_server_writes_them()
+    public void Files_are_readable_while_the_server_writes_them()
     {
         using var temp = new TempFolder();
         File.WriteAllText(Path.Combine(temp.Path, "server.properties"), "server-port=25570\n");
         using (new FileStream(Path.Combine(temp.Path, "server.properties"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
             Assert.Equal(25570, ServerProcess.ReadPort(temp.Path));
 
-        // 절반만 쓰인 목록을 읽어도 빈 목록으로 착각하지 않고 다 쓰일 때까지 기다린다.
+        // 절반만 쓰인 목록을 읽으면 다 쓰일 때까지 다시 읽는다.
         var whitelist = Path.Combine(temp.Path, "whitelist.json");
         File.WriteAllText(whitelist, """[{"name":"Ste""");
-        var read = Task.Run(() => Whitelist.Read(temp.Path));
-        await Task.Delay(120);
-        File.WriteAllText(whitelist, """[{"name":"Steve"}]""");
-        Assert.Equal(["Steve"], await read);
+        var reads = 0;
+        var names = LiveFile.Read(whitelist, text =>
+        {
+            if (++reads == 2) File.WriteAllText(whitelist, """[{"name":"Steve"}]""");
+            using var doc = JsonDocument.Parse(text);
+            return doc.RootElement[0].GetProperty("name").GetString();
+        });
+        Assert.Equal("Steve", names);
+        Assert.Equal(3, reads);
     }
 }
