@@ -43,9 +43,8 @@ public sealed class ServerIntegrationTests
 
             FriendlyException? problem = null;
             server.Problem += p => problem = p;
-            server.Send("whitelist add jeb_");
-            await WaitForLog("Added jeb_ to the whitelist");
-            Assert.Equal(["jeb_"], Whitelist.Read(info.Folder));
+            if (await AddToWhitelistAsync(server, "jeb_")) Assert.Equal(["jeb_"], Whitelist.Read(info.Folder));
+            else Console.WriteLine("미확인: 모장 계정 서비스가 조회를 막아 화이트리스트 추가를 확인하지 못했습니다.");
             server.Send("whitelist add zz_no_such_zz_9");
             await WaitForLog(LogDiagnosis.UnknownPlayer);
             Assert.Contains("닉네임", problem?.Cause);
@@ -69,6 +68,23 @@ public sealed class ServerIntegrationTests
             Assert.True(await server.StopAsync(TimeSpan.FromSeconds(60)), Tail());
         }
         finally { server.Kill(); }
+    }
+
+    /// <summary>모장 서비스가 막혔다는 기록이 있을 때만 false. 그 밖의 실패는 시험 실패다.</summary>
+    private async Task<bool> AddToWhitelistAsync(ServerProcess server, string name)
+    {
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            _log.Clear();
+            server.Send($"whitelist add {name}");
+            for (var i = 0; i < 300 && !_log.Any(l => l.Contains($"Added {name}") || l.Contains(LogDiagnosis.UnknownPlayer)); i++)
+                await Task.Delay(100);
+            if (_log.Any(l => l.Contains($"Added {name} to the whitelist"))) return true;
+            Assert.True(_log.Any(l => l.Contains("Services are unavailable") || l.Contains("The request is blocked")), Tail());
+            await Task.Delay(5000);
+        }
+        _log.Clear();
+        return false;
     }
 
     private async Task StartAsync(ServerProcess server)
