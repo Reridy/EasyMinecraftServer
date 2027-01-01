@@ -148,7 +148,7 @@ try {
   powershell(`(Get-Process EasyMinecraftServer).CloseMainWindow()`);
   assert.equal(await Promise.race([closed, sleep(90_000, "닫히지 않음")]), 0);
   assert.equal(processes("java"), 0);
-  assert.match(readFileSync(join(data, "servers", "server", "logs", "latest.log"), "utf8"), /All dimensions are saved/);
+  assert.match(readFileSync(join(data, "servers", "server", "logs", "latest.log"), "utf8"), /Saving worlds[^]*All RegionFile I\/O tasks to complete/);
   log("창을 닫으면 월드를 저장하고 종료");
 
   // 업데이트: 틀린 키는 거절하고, 맞는 키로 받아 설치한다
