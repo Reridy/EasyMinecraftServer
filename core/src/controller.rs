@@ -2,6 +2,7 @@
 
 use std::{
     collections::VecDeque,
+    net::SocketAddr,
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -15,35 +16,36 @@ use serde::Serialize;
 use tokio::{
     sync::{Notify, mpsc},
     task::spawn_blocking,
+    time::{sleep, timeout},
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     Friendly, Result,
     download::http_client,
-    java, paper,
+    firewall, java, live_file, paper,
     paths::Paths,
-    playit::Playit,
     process::{Event, ServerProcess, State, preflight},
-    recycle,
+    properties, recycle,
     store::{self, CreateRequest, ServerInfo, Settings, Store},
     update::{Update, Updater},
+    upnp::{self, Upnp},
     whitelist,
 };
 
 const MAX_CONSOLE_LINES: usize = 1000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(60);
-
-pub type OpenUrl = Box<dyn Fn(&str) + Send + Sync>;
+/// 공유기가 포트를 닫기 전에 시간을 늘리는 간격.
+const RENEW_EVERY: Duration = Duration::from_secs(20 * 60);
+const CLOSE_PORTS_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub struct Controller {
     paths: Paths,
     http: Client,
     store: Store,
-    playit: Playit,
+    upnp: Arc<Upnp>,
     updater: Updater,
     version: String,
-    open_url: OpenUrl,
     servers: Mutex<Vec<Arc<Server>>>,
     creating: Mutex<Option<Step>>,
     update: Mutex<UpdateState>,
@@ -222,17 +224,16 @@ impl<F: FnMut()> Drop for Finally<F> {
 }
 
 impl Controller {
-    /// tokio 실행 환경 안에서 불러야 한다.
-    pub fn new(paths: Paths, version: &str, repo: &str, open_url: OpenUrl) -> Arc<Self> {
+    /// tokio 실행 환경 안에서 불러야 한다. `router`는 시험에서 가짜 공유기를 찾게 할 때만 준다.
+    pub fn new(paths: Paths, version: &str, repo: &str, router: Option<SocketAddr>) -> Arc<Self> {
         let http = http_client();
         let this = Arc::new(Self {
             store: Store::new(paths.clone(), http.clone()),
-            playit: Playit::new(http.clone(), paths.clone()),
+            upnp: Arc::new(Upnp::new(paths.open_ports(), router)),
             updater: Updater::new(http.clone(), repo),
             version: version.into(),
             paths,
             http,
-            open_url,
             servers: Mutex::default(),
             creating: Mutex::default(),
             update: Mutex::default(),
@@ -243,7 +244,7 @@ impl Controller {
         for info in this.store.list() {
             this.add(info);
         }
-        this.clone().watch_agent();
+        tokio::spawn(this.clone().keep_ports_open());
         this
     }
 
@@ -513,17 +514,32 @@ impl Controller {
 
     // ── 친구 초대 ──
 
+    /// 인터넷에 열기 전에 꺼져 있는 보호 장치의 설명.
+    pub fn open_risks(&self, id: &str) -> Result<Vec<&'static str>> {
+        let folder = self.folder(id)?;
+        let text = live_file::read_text(&folder.join("server.properties"))?;
+        let is = |key, default: &str| properties::get(&text, key).unwrap_or(default).eq_ignore_ascii_case("true");
+        let mut risks = vec![];
+        if !is("online-mode", "true") {
+            risks.push("정품 인증이 꺼져 있어, 누구나 다른 사람의 닉네임으로 들어올 수 있습니다.");
+        }
+        if !is("white-list", "false") {
+            risks.push("화이트리스트가 꺼져 있어, 주소를 알아낸 사람은 누구나 들어올 수 있습니다.");
+        }
+        Ok(risks)
+    }
+
     pub async fn invite(&self, id: &str) -> Result<()> {
         let server = self.get(id)?;
         let cancel = CancellationToken::new();
-        let port = {
+        let (port, java) = {
             let mut s = server.lock();
             if s.state != State::Running || s.invite.is_some() {
                 return Ok(());
             }
             s.error = None;
             s.invite = Some(("준비하는 중".into(), cancel.clone()));
-            s.port
+            (s.port, java::executable(&self.paths, s.info.java_release))
         };
         self.changed.notify_one();
         let step = |text: &str| {
@@ -532,10 +548,20 @@ impl Controller {
             }
             self.changed.notify_one();
         };
+        let open = async {
+            step("공유기에서 포트를 여는 중");
+            let address = self.upnp.open(port).await?;
+            step("Windows 방화벽을 확인하는 중입니다. 변경을 허용할지 묻는 창이 뜨면 '예'를 누르세요");
+            firewall::allow(&java).await?;
+            Ok(address)
+        };
         let result = tokio::select! {
-            result = self.playit.invite(port, &self.open_url, &step) => Some(result),
+            result = open => Some(result),
             _ = cancel.cancelled() => None,
         };
+        if !matches!(result, Some(Ok(_))) {
+            self.upnp.close(port).await;
+        }
         let mut s = server.lock();
         s.invite = None;
         match result {
@@ -594,7 +620,7 @@ impl Controller {
             self.reopen();
             return Err(e);
         }
-        self.playit.agent.stop().await;
+        self.close_ports().await;
         Ok(file)
     }
 
@@ -634,9 +660,9 @@ impl Controller {
         while self.creating.lock().unwrap().is_some()
             || servers.iter().any(|s| s.lock().work.is_some() || s.lock().state != State::Stopped)
         {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            sleep(Duration::from_millis(50)).await;
         }
-        self.playit.agent.stop().await;
+        self.close_ports().await;
         true
     }
 
@@ -678,35 +704,68 @@ impl Controller {
         let id = inner.info.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let server = Arc::new(Server { id, process: ServerProcess::new(events), inner: Mutex::new(inner) });
         self.servers.lock().unwrap().push(server.clone());
-        tokio::spawn(follow(server.clone(), received, self.changed.clone()));
+        tokio::spawn(follow(server.clone(), received, self.changed.clone(), self.upnp.clone()));
         self.changed.notify_one();
         server
     }
 
-    fn watch_agent(self: Arc<Self>) {
-        let mut state = self.playit.agent.subscribe();
-        tokio::spawn(async move {
-            while state.changed().await.is_ok() {
-                if *state.borrow_and_update() != "stopped" {
-                    continue;
-                }
-                for server in self.all() {
+    /// 닫지 못한 포트는 기록에 남아 다음에 앱을 켤 때 닫으므로 오래 기다리지 않는다.
+    async fn close_ports(&self) {
+        let _ = timeout(CLOSE_PORTS_TIMEOUT, self.upnp.close_all()).await;
+    }
+
+    async fn keep_ports_open(self: Arc<Self>) {
+        self.upnp.close_all().await; // 지난번에 비정상 종료돼 남은 것
+        let lost = Friendly::new(
+            "공유기에서 포트를 계속 열어 두지 못해 친구 접속이 끊길 수 있습니다.",
+            "잠시 뒤 다시 시도합니다. 친구가 들어오지 못하면 서버를 껐다 켜고 친구 초대를 다시 누르세요.",
+        );
+        loop {
+            sleep(RENEW_EVERY).await;
+            for server in self.all() {
+                let port = match &*server.lock() {
+                    s if s.public_address.is_some() => s.port,
+                    _ => continue,
+                };
+                let renewed = self.upnp.open(port).await;
+                let stopped = {
                     let mut s = server.lock();
-                    if s.public_address.take().is_some() && !self.closing.load(SeqCst) {
-                        s.error = Some(Friendly::new(
-                            "playit 연결이 끊겼습니다.",
-                            "친구 초대를 다시 누르세요. 주소는 그대로일 수 있습니다.",
-                        ));
+                    match renewed {
+                        _ if s.public_address.is_none() => true,
+                        Ok(address) => {
+                            if s.public_address.as_ref() != Some(&address) {
+                                s.public_address = Some(address);
+                                s.error = Some(Friendly::new(
+                                    "집의 인터넷 주소가 바뀌었습니다.",
+                                    "친구에게 새 주소를 다시 보내 주세요.",
+                                ));
+                            } else if s.error.as_ref() == Some(&lost) {
+                                s.error = None;
+                            }
+                            false
+                        }
+                        Err(_) => {
+                            s.error = Some(lost.clone());
+                            false
+                        }
                     }
+                };
+                if stopped {
+                    self.upnp.close(port).await;
                 }
                 self.changed.notify_one();
             }
-        });
+        }
     }
 }
 
 /// 서버 프로세스에서 온 소식을 순서대로 상태에 반영한다.
-async fn follow(server: Arc<Server>, mut events: mpsc::UnboundedReceiver<Event>, changed: Arc<Notify>) {
+async fn follow(
+    server: Arc<Server>,
+    mut events: mpsc::UnboundedReceiver<Event>,
+    changed: Arc<Notify>,
+    upnp: Arc<Upnp>,
+) {
     let mut batch = Vec::new();
     while events.recv_many(&mut batch, 500).await > 0 {
         let mut whitelist_changed = false;
@@ -716,7 +775,7 @@ async fn follow(server: Arc<Server>, mut events: mpsc::UnboundedReceiver<Event>,
                 match event {
                     Event::Line(line) => {
                         whitelist_changed |= line.to_ascii_lowercase().contains("whitelist");
-                        s.console.push(line);
+                        s.console.push(upnp::hide_ips(&line));
                     }
                     Event::Problem(problem) => s.error = Some(problem),
                     Event::State(state) => {
@@ -732,6 +791,8 @@ async fn follow(server: Arc<Server>, mut events: mpsc::UnboundedReceiver<Event>,
                             if let Some((_, invite)) = &s.invite {
                                 invite.cancel();
                             }
+                            let (upnp, port) = (upnp.clone(), s.port);
+                            tokio::spawn(async move { upnp.close(port).await });
                         }
                     }
                 }

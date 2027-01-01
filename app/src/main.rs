@@ -122,6 +122,11 @@ fn remove_player(app: App, id: &str, name: &str) -> Result<()> {
     app.remove_player(id, name)
 }
 
+#[tauri::command(async)]
+fn open_risks(app: App, id: &str) -> Result<Vec<&'static str>> {
+    app.open_risks(id)
+}
+
 #[tauri::command]
 async fn invite(app: App<'_>, id: String) -> Result<()> {
     app.invite(&id).await
@@ -139,7 +144,7 @@ fn open_folder(app: App, id: &str) -> Result<()> {
 
 #[tauri::command(async)]
 fn open_eula() {
-    open_url(EULA);
+    let _ = tauri_plugin_opener::open_url(EULA, None::<&str>);
 }
 
 #[tauri::command]
@@ -163,10 +168,6 @@ async fn install_update(app: App<'_>, handle: AppHandle) -> Result<()> {
     Ok(())
 }
 
-fn open_url(url: &str) {
-    let _ = tauri_plugin_opener::open_url(url, None::<&str>);
-}
-
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -177,10 +178,10 @@ fn main() {
         }))
         .setup(|app| {
             let repo = std::env::var("EASYSERVER_UPDATE_REPO").unwrap_or_else(|_| REPO.into());
+            let router = std::env::var("EASYSERVER_UPNP_ROUTER").ok().and_then(|a| a.parse().ok());
             let version = app.package_info().version.to_string();
-            let controller = tauri::async_runtime::block_on(async {
-                Controller::new(Paths::from_env(), &version, &repo, Box::new(open_url))
-            });
+            let controller =
+                tauri::async_runtime::block_on(async { Controller::new(Paths::from_env(), &version, &repo, router) });
             app.manage(controller.clone());
 
             let (handle, changes) = (app.handle().clone(), controller.clone());
@@ -233,6 +234,7 @@ fn main() {
             delete,
             add_player,
             remove_player,
+            open_risks,
             invite,
             cancel_invite,
             open_folder,

@@ -1,7 +1,7 @@
 # EasyMinecraftServer
 
 개인 PC로 마인크래프트 자바 에디션 서버를 쉽게 열고, 원하는 만큼 자세히 고치는 Windows 프로그램입니다.
-Paper 서버 생성, 실행, playit을 통한 친구 초대를 시험하는 단계입니다.
+Paper 서버 생성, 실행, 공유기 포트를 자동으로 여는(UPnP) 친구 초대를 시험하는 단계입니다.
 
 ## 받기
 저장소의 Releases에서 `EasyMinecraftServer-setup.exe`를 받아 실행합니다. 아직 릴리스가 없으면 Actions 탭에서 최근 성공한 `build` 실행의 `EasyMinecraftServer-setup`을 받습니다.
@@ -22,6 +22,6 @@ cargo test -p easyserver-core
 ## 문서
 
 - [로드맵](ROADMAP.md)
-- 스펙: [서버 만들기와 친구 초대](SPEC/0001-create-run-share.md), [우클릭 메뉴](SPEC/0001-1-server-menu.md), [Rust 전환과 업데이트](SPEC/0001-2-rust-and-update.md)
+- 스펙: [서버 만들기와 친구 초대](SPEC/0001-create-run-share.md), [우클릭 메뉴](SPEC/0001-1-server-menu.md), [Rust 전환과 업데이트](SPEC/0001-2-rust-and-update.md), [공유기 포트 자동 열기](SPEC/0001-3-upnp.md)
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.

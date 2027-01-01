@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createSocket } from "node:dgram";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -37,6 +38,38 @@ const fake = createServer((request, response) => {
 await new Promise((ready) => fake.listen(0, "127.0.0.1", ready));
 const repo = `http://127.0.0.1:${fake.address().port}/repo`;
 
+// UPnP 공유기를 흉내 낸다. 앱이 연 포트를 기억한다.
+const wan = "urn:schemas-upnp-org:service:WANIPConnection:1";
+const ports = new Map();
+const action = (name, ...args) =>
+  `<action><name>${name}</name><argumentList>${args.map((a) => `<argument><name>${a}</name><direction>in</direction></argument>`).join("")}</argumentList></action>`;
+const key = ["NewRemoteHost", "NewExternalPort", "NewProtocol"];
+const mapping = ["NewInternalPort", "NewInternalClient", "NewEnabled", "NewPortMappingDescription", "NewLeaseDuration"];
+const router = createServer(async (request, response) => {
+  if (request.url === "/root.xml") {
+    const service = `<service><serviceType>${wan}</serviceType><controlURL>/control</controlURL><SCPDURL>/wan.xml</SCPDURL></service>`;
+    return response.end(`<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><serviceList>${service}</serviceList></device></root>`);
+  }
+  if (request.url === "/wan.xml") {
+    const actions = action("AddPortMapping", ...key, ...mapping) + action("DeletePortMapping", ...key);
+    return response.end(`<?xml version="1.0"?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><actionList>${actions}</actionList></scpd>`);
+  }
+  let body = "";
+  for await (const chunk of request) body += chunk;
+  const name = request.headers.soapaction.match(/#(\w+)/)[1];
+  const port = body.match(/>(\d+)<\/NewExternalPort>/)?.[1];
+  if (name === "AddPortMapping") ports.set(port, body.match(/>(\d+)<\/NewLeaseDuration>/)[1]);
+  if (name === "DeletePortMapping") ports.delete(port);
+  const ip = "<NewExternalIPAddress>203.0.113.7</NewExternalIPAddress>";
+  response.end(`<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:${name}Response xmlns:u="${wan}">${name === "GetExternalIPAddress" ? ip : ""}</u:${name}Response></s:Body></s:Envelope>`);
+});
+await new Promise((ready) => router.listen(0, "127.0.0.1", ready));
+const search = createSocket("udp4");
+search.on("message", (_, from) =>
+  search.send(`HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:${router.address().port}/root.xml\r\n\r\n`, from.port, from.address),
+);
+await new Promise((ready) => search.bind(0, "127.0.0.1", ready));
+
 /** 화면에 연결하지 못하면 바탕 화면과 프로세스 목록을 남긴다. */
 function explainNoScreen(app, problem) {
   console.log("연결 오류:", problem?.message, "\n앱 종료 코드:", app.exitCode);
@@ -54,7 +87,7 @@ async function open(port) {
   // 관리자 권한으로 도는 CI에서는 WebView2가 환경 변수를 무시하므로 정책 레지스트리로 조작용 포트를 연다.
   const policy = "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
   execFileSync("reg", ["add", policy, "/v", "EasyMinecraftServer.exe", "/d", `--remote-debugging-port=${port}`, "/f"]);
-  const env = { ...process.env, EASYSERVER_UPDATE_REPO: repo };
+  const env = { ...process.env, EASYSERVER_UPDATE_REPO: repo, EASYSERVER_UPNP_ROUTER: `127.0.0.1:${search.address().port}` };
   const app = spawn(exe, { env, stdio: "ignore" });
   let browser, problem;
   const connect = async () => {
@@ -113,6 +146,24 @@ try {
   await shot("running");
   log("실행, 로그 표시, 한글 명령");
 
+  // 친구 초대: 공유기에서 포트를 열고, 방화벽을 허용하고, 주소는 가린다
+  await page.getByRole("button", { name: "친구 초대" }).click();
+  const friend = page.getByLabel("친구용 주소");
+  await friend.waitFor({ timeout: 90_000 });
+  assert.deepEqual([...ports], [["25565", "3600"]]);
+  assert.ok(!(await page.evaluate(() => document.body.innerHTML + [...document.querySelectorAll("input")].map((i) => i.value))).includes("203.0.113.7"));
+  await shot("invited");
+  await page.getByRole("button", { name: "보기" }).click();
+  assert.equal(await friend.inputValue(), "203.0.113.7");
+  await page.getByRole("button", { name: "숨기기" }).click();
+  assert.notEqual(await friend.inputValue(), "203.0.113.7");
+  const java = powershell("(Get-Process java).Path");
+  const rules = JSON.parse(
+    powershell(`ConvertTo-Json @(Get-NetFirewallApplicationFilter | ? Program -eq '${java}' | Get-NetFirewallRule | % { "$($_.Direction) $($_.Action) $($_.Enabled) $($_.Profile)" })`),
+  );
+  assert.deepEqual(rules, ["Inbound Allow True Any"]);
+  log("친구 초대: 포트 열기, 방화벽 허용, 주소 가리기");
+
   // 우클릭 메뉴
   await item("내 서버").click({ button: "right" });
   assert.ok(await page.getByRole("menuitem", { name: "삭제" }).isDisabled());
@@ -120,6 +171,8 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "종료" }).click();
   await state("꺼짐", 90);
+  await until("공유기 포트 닫기", () => ports.size === 0, 15);
+  log("서버를 끄면 공유기 포트 닫기");
   await menu("내 서버", "이름 변경");
   await page.locator("dialog input").fill("촬영 서버");
   await page.keyboard.press("Enter");
@@ -179,4 +232,6 @@ try {
   await browser.close().catch(() => {});
   app.kill();
   fake.close();
+  router.close();
+  search.close();
 }

@@ -22,6 +22,8 @@ export class ServerPage {
   private readonly console: ConsoleView;
   /** 서버 상태와 무관한, 방금 누른 동작의 실패. */
   private failure: Friendly | null = null;
+  /** 촬영 화면에 집 주소가 나오지 않게, 누르기 전까지 친구용 주소를 가린다. */
+  private showAddress = false;
 
   constructor(private view: ServerView) {
     const { id } = view;
@@ -82,7 +84,8 @@ export class ServerPage {
 
     this.drawError();
 
-    fill(this.address, [view.state, view.localAddress, view.publicAddress, view.inviteStep], () => {
+    if (!view.publicAddress) this.showAddress = false;
+    fill(this.address, [view.state, view.localAddress, view.publicAddress, view.inviteStep, this.showAddress], () => {
       if (view.state !== "running") return [h("small", { textContent: "서버를 켜면 주소가 나옵니다." })];
       return [
         h("small", { textContent: "내 PC에서" }),
@@ -121,16 +124,25 @@ export class ServerPage {
   }
 
   private invite(view: ServerView): Node[] {
-    if (view.publicAddress) return [this.copyRow(view.publicAddress, "친구용 주소")];
+    if (view.publicAddress) {
+      const toggle = button(this.showAddress ? "숨기기" : "보기", () => {
+        this.showAddress = !this.showAddress;
+        this.update(this.view);
+      });
+      const row = this.copyRow(view.publicAddress, "친구용 주소", this.showAddress ? view.publicAddress : "집 IP 주소라서 가렸습니다");
+      row.append(toggle);
+      const note = "친구가 못 들어오면 통신사나 공유기가 막는 것일 수 있습니다. 서버를 끄면 포트도 닫힙니다.";
+      return [row, h("small", { textContent: note })];
+    }
     if (view.inviteStep) {
       return [h("span", { textContent: view.inviteStep }), h("progress"), button("취소", () => this.run(() => api.cancelInvite(view.id)))];
     }
-    const hint = "외부 서비스 playit.gg로 연결합니다. 처음 한 번 브라우저에서 승인해야 하며, 내 IP는 친구에게 보이지 않습니다.";
-    return [button("친구 초대", () => this.run(() => api.invite(view.id)), "accent"), h("small", { textContent: hint })];
+    const hint = "공유기의 포트를 자동으로 엽니다. 친구에게 보내는 주소는 우리 집 IP이니 믿는 사람에게만 알려 주세요.";
+    return [button("친구 초대", () => this.run(() => inviteFriends(view.id)), "accent"), h("small", { textContent: hint })];
   }
 
-  private copyRow(address: string, label: string) {
-    const input = h("input", { value: address, readOnly: true, ariaLabel: label });
+  private copyRow(address: string, label: string, shown = address) {
+    const input = h("input", { value: shown, readOnly: true, ariaLabel: label });
     return h("div", { className: "row" }, input, button("복사", () => this.run(() => navigator.clipboard.writeText(address))));
   }
 
@@ -139,6 +151,19 @@ export class ServerPage {
     this.command.value = "";
     void this.run(() => api.sendCommand(this.id, command));
   }
+}
+
+async function inviteFriends(id: string) {
+  const risks = await api.openRisks(id);
+  if (!risks.length) return api.invite(id);
+  showDialog({
+    title: "이대로 인터넷에 열까요?",
+    accept: "그래도 열기",
+    dangerous: true,
+    body: risks.map((textContent) => h("p", { textContent })),
+    // 여는 동안 대화 상자가 남아 있지 않게 기다리지 않는다. 실패는 서버 화면에 나온다.
+    onAccept: async () => void api.invite(id),
+  });
 }
 
 function onEnter(input: HTMLInputElement, action: () => unknown) {
@@ -195,7 +220,7 @@ async function editSettings(s: ServerView) {
   memory.step = "any";
   const players = number(now.maxPlayers, Math.max(200, now.maxPlayers));
   const port = number(now.port, 65535);
-  const portHint = "서버 여러 개를 동시에 켤 때만 서로 다르게 바꾸세요. 바꾸면 친구 초대를 다시 해야 하고 주소가 달라질 수 있습니다.";
+  const portHint = "서버 여러 개를 동시에 켤 때만 서로 다르게 바꾸세요. 바꾸면 친구에게 새 주소를 보내야 합니다.";
   showDialog({
     title: `${s.name} 설정`,
     accept: "저장",

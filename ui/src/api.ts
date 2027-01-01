@@ -74,6 +74,7 @@ export const api = {
   forceStop: forServer("force_stop"),
   duplicate: forServer("duplicate"),
   delete: forServer("delete"),
+  openRisks: forServer<string[]>("open_risks"),
   invite: forServer("invite"),
   cancelInvite: forServer("cancel_invite"),
   openFolder: forServer("open_folder"),

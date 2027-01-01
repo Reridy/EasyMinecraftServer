@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// 서버, Java, playit을 두는 곳. C#판과 같은 위치라 전에 만든 서버를 그대로 쓴다.
+/// 서버와 Java를 두는 곳. C#판과 같은 위치라 전에 만든 서버를 그대로 쓴다.
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub root: PathBuf,
@@ -28,7 +28,8 @@ impl Paths {
     pub fn java(&self) -> PathBuf {
         self.root.join("java")
     }
-    pub fn playit(&self) -> PathBuf {
-        self.root.join("playit")
+    /// 공유기에 열어 둔 포트의 기록.
+    pub fn open_ports(&self) -> PathBuf {
+        self.root.join("open-ports.json")
     }
 }

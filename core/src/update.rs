@@ -109,8 +109,6 @@ pub(crate) mod tests {
 
     #[derive(Clone)]
     pub struct Call {
-        pub path: String,
-        pub head: String,
         pub body: String,
     }
 
@@ -125,7 +123,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 시험용 HTTP 서버. 빈 응답은 404, `>`로 시작하면 그 주소로 보낸다.
+    /// 시험용 HTTP 서버. 경로와 본문을 받아 답한다. 빈 응답은 404, `>`로 시작하면 그 주소로 보낸다.
     pub async fn serve(respond: impl Fn(&str, &str) -> Vec<u8> + Send + Sync + 'static) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -154,8 +152,8 @@ pub(crate) mod tests {
                         }
                     };
                     let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
-                    let reply = respond(&path, &head);
-                    log.lock().unwrap().push(Call { path, head, body });
+                    let reply = respond(&path, &body);
+                    log.lock().unwrap().push(Call { body });
                     let status = match reply.first() {
                         None => "404 Not Found".into(),
                         Some(b'>') => format!("302 Found\r\nLocation: {}", String::from_utf8_lossy(&reply[1..])),

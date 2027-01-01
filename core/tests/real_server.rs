@@ -14,7 +14,7 @@ struct App(Arc<Controller>);
 
 impl App {
     fn open(root: &std::path::Path) -> Self {
-        Self(Controller::new(Paths::new(root), "0.0.0", "http://127.0.0.1:1", Box::new(|_| {})))
+        Self(Controller::new(Paths::new(root), "0.0.0", "http://127.0.0.1:1", None))
     }
 
     fn view(&self, id: &str) -> ServerView {
