@@ -53,11 +53,10 @@ function explainNoScreen(app, problem) {
 }
 
 async function open(port) {
-  const env = {
-    ...process.env,
-    EASYSERVER_UPDATE_REPO: repo,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
-  };
+  // 관리자 권한으로 도는 CI에서는 WebView2가 환경 변수를 무시하므로 정책 레지스트리로 조작용 포트를 연다.
+  const policy = "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+  execFileSync("reg", ["add", policy, "/v", "EasyMinecraftServer.exe", "/d", `--remote-debugging-port=${port}`, "/f"]);
+  const env = { ...process.env, EASYSERVER_UPDATE_REPO: repo };
   const app = spawn(exe, { env, stdio: "ignore" });
   let browser, problem;
   const connect = async () => {
