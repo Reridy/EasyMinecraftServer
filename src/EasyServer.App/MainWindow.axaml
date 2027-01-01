@@ -1,0 +1,179 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:EasyServer.App" xmlns:core="using:EasyServer.Core"
+        x:Class="EasyServer.App.MainWindow" x:DataType="app:MainViewModel"
+        Title="EasyMinecraftServer" Width="1080" Height="760" MinWidth="820" MinHeight="560">
+  <Window.DataTemplates>
+    <DataTemplate DataType="core:FriendlyException">
+      <Border Background="#26E5484D" BorderBrush="#E5484D" BorderThickness="1" CornerRadius="8" Padding="14">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding Cause}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Fix}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate DataType="app:CreateViewModel">
+      <ScrollViewer>
+        <StackPanel Margin="28" Spacing="16" MaxWidth="620" HorizontalAlignment="Left">
+          <TextBlock Classes="title" Text="새 서버 만들기" />
+          <StackPanel Spacing="16" IsEnabled="{Binding IsIdle}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="서버 이름" />
+              <TextBox Text="{Binding Name}" MaxLength="50" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <TextBlock Text="내 마인크래프트 닉네임" />
+              <TextBox Text="{Binding Nickname}" MaxLength="16" PlaceholderText="예: Steve" />
+              <TextBlock Classes="hint" Text="허용한 사람만 들어올 수 있습니다. 내 닉네임은 자동으로 허용합니다." />
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <TextBlock Text="마인크래프트 버전" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox ItemsSource="{Binding Versions}" SelectedItem="{Binding Version}" MinWidth="180">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate DataType="core:PaperVersion"><TextBlock Text="{Binding Id}" /></DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="목록 다시 받기" Command="{Binding LoadVersionsCommand}" />
+              </StackPanel>
+              <TextBlock Classes="hint" Text="친구들의 마인크래프트와 같은 버전이어야 합니다." />
+              <TextBlock Text="{Binding VersionNote}" IsVisible="{Binding VersionNote, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         Foreground="#C77700" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="24">
+              <StackPanel Spacing="4">
+                <TextBlock Text="서버 메모리 (GB)" />
+                <NumericUpDown Value="{Binding MemoryGb}" Minimum="1" Maximum="64" Increment="1" FormatString="0" Width="150" HorizontalAlignment="Left" />
+              </StackPanel>
+              <StackPanel Spacing="4">
+                <TextBlock Text="최대 인원" />
+                <NumericUpDown Value="{Binding MaxPlayers}" Minimum="1" Maximum="200" Increment="1" FormatString="0" Width="150" HorizontalAlignment="Left" />
+              </StackPanel>
+            </StackPanel>
+            <TextBlock Classes="hint" Text="{Binding MemoryHint}" />
+            <StackPanel Spacing="4">
+              <CheckBox IsChecked="{Binding EulaAccepted}" Content="마인크래프트 EULA를 읽었고 동의합니다" />
+              <Button Content="EULA 읽기" Command="{Binding OpenEulaCommand}" />
+            </StackPanel>
+            <Button Classes="accent" Content="서버 만들기" Command="{Binding CreateCommand}" />
+          </StackPanel>
+          <StackPanel Spacing="6" IsVisible="{Binding !IsIdle}">
+            <TextBlock Text="{Binding Step}" />
+            <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" />
+          </StackPanel>
+          <ContentControl Content="{Binding Error}" />
+        </StackPanel>
+      </ScrollViewer>
+    </DataTemplate>
+
+    <DataTemplate DataType="app:ServerViewModel">
+      <Grid Margin="28" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="14">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <TextBlock Classes="title" Text="{Binding Name}" />
+              <TextBlock Text="{Binding StateText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </StackPanel>
+            <TextBlock Classes="hint" Text="{Binding Summary}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Content="서버 폴더 열기" Command="{Binding OpenFolderCommand}" />
+            <Button Content="강제 종료" Command="{Binding ForceStopCommand}" IsVisible="{Binding CanForceStop}" />
+            <Button Content="종료" Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}" IsVisible="{Binding !CanStart}" />
+            <Button Classes="accent" Content="시작" Command="{Binding StartCommand}" IsVisible="{Binding CanStart}" />
+          </StackPanel>
+        </Grid>
+
+        <ContentControl Grid.Row="1" Content="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="14">
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="section" Text="접속 주소" />
+              <TextBlock Classes="hint" Text="서버를 켜면 주소가 나옵니다." IsVisible="{Binding !IsRunning}" />
+              <StackPanel Spacing="10" IsVisible="{Binding IsRunning}">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="hint" Text="내 PC에서" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Text="{Binding LocalAddress, Mode=OneWay}" IsReadOnly="True" />
+                    <Button Grid.Column="1" Content="복사" Command="{Binding CopyLocalCommand}" />
+                  </Grid>
+                </StackPanel>
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="hint" Text="친구에게 보낼 주소" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding PublicAddress, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <TextBox Text="{Binding PublicAddress, Mode=OneWay}" IsReadOnly="True" />
+                    <Button Grid.Column="1" Content="복사" Command="{Binding CopyPublicCommand}" />
+                  </Grid>
+                  <Button Classes="accent" Content="친구 초대" Command="{Binding InviteCommand}" IsVisible="{Binding CanInvite}" />
+                  <TextBlock Classes="hint" IsVisible="{Binding CanInvite}"
+                             Text="외부 서비스 playit.gg로 연결합니다. 처음 한 번 브라우저에서 승인해야 하며, 내 IP는 친구에게 보이지 않습니다." />
+                  <StackPanel Spacing="6" IsVisible="{Binding InviteStep, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <TextBlock Text="{Binding InviteStep}" TextWrapping="Wrap" />
+                    <ProgressBar IsIndeterminate="True" />
+                    <Button Content="취소" Command="{Binding CancelInviteCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Column="1" Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="section" Text="들어올 수 있는 사람" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding NewPlayer}" MaxLength="16" PlaceholderText="친구의 닉네임">
+                  <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddPlayerCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+                <Button Grid.Column="1" Content="추가" Command="{Binding AddPlayerCommand}" />
+              </Grid>
+              <ScrollViewer MaxHeight="130">
+                <ItemsControl ItemsSource="{Binding Players}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="x:String">
+                      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                        <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="빼기" Padding="8,2"
+                                Command="{Binding $parent[ItemsControl].((app:ServerViewModel)DataContext).RemovePlayerCommand}"
+                                CommandParameter="{Binding}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <app:ConsoleView Grid.Row="3" ItemsSource="{Binding Console}" />
+
+        <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="8" IsEnabled="{Binding IsRunning}">
+          <TextBox Text="{Binding Command}" PlaceholderText="서버 명령 (예: op 닉네임)">
+            <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding SendCommandCommand}" /></TextBox.KeyBindings>
+          </TextBox>
+          <Button Grid.Column="1" Content="보내기" Command="{Binding SendCommandCommand}" />
+        </Grid>
+      </Grid>
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid ColumnDefinitions="220,*">
+    <Border BorderThickness="0,0,1,0" BorderBrush="#40808080">
+      <DockPanel Margin="12">
+        <Button DockPanel.Dock="Bottom" Content="+ 새 서버" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Command="{Binding ShowCreateCommand}" />
+        <ListBox ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="app:ServerViewModel">
+              <StackPanel>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="hint" Text="{Binding StateText}" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+    <ContentControl Grid.Column="1" Content="{Binding Page}" />
+  </Grid>
+</Window>

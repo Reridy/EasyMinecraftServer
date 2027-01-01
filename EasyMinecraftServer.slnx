@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EasyServer.App/EasyServer.App.csproj" />
+    <Project Path="src/EasyServer.Core/EasyServer.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EasyServer.Tests/EasyServer.Tests.csproj" />
+  </Folder>
+</Solution>

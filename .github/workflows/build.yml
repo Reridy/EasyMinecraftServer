@@ -1,0 +1,49 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        suite:
+          - { name: fast, filter: "Category!=Integration" }
+          - { name: integration, filter: "Category=Integration" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    name: test (${{ matrix.os }}, ${{ matrix.suite.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test --filter "${{ matrix.suite.filter }}" --logger "console;verbosity=normal"
+        env: { AVALONIA_TELEMETRY_OPTOUT: 1 }
+  package:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet publish src/EasyServer.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o artifacts
+        env: { AVALONIA_TELEMETRY_OPTOUT: 1 }
+      - name: Check that the app starts and stays open
+        shell: pwsh
+        run: |
+          $p = Start-Process artifacts/EasyMinecraftServer.exe -PassThru
+          Start-Sleep 15
+          if ($p.HasExited) { throw "exited with $($p.ExitCode)" }
+          $p.Refresh(); "window title: '$($p.MainWindowTitle)'"
+          if ($p.MainWindowTitle -ne 'EasyMinecraftServer') { throw 'main window did not open' }
+          Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        with: { name: EasyMinecraftServer-windows, path: artifacts/EasyMinecraftServer.exe, if-no-files-found: error }
