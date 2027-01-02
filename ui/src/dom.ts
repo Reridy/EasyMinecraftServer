@@ -73,12 +73,25 @@ export function showDialog({ title, accept, body, dangerous, onAccept }: DialogO
   document.body.append(dialog);
   dialog.showModal();
   const first = form.querySelector("input");
-  if (first) {
+  if (first && !dangerous) {
     first.focus();
     first.select();
   } else {
     cancel.focus();
   }
+}
+
+/** 누른 뒤에도 남아 있는 창. 닫으면 `onclose`를 부른다. */
+export function showPanel(title: string, body: Node[], onclose: () => void) {
+  const close = button("닫기", () => dialog.close());
+  const dialog = h("dialog", { className: "panel" }, h("h2", { textContent: title }), ...body, h("div", { className: "actions" }, close));
+  dialog.onclose = () => {
+    dialog.remove();
+    onclose();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
 }
 
 export type MenuItem = { text: string; run: () => void; disabled?: boolean; key?: string } | "line";

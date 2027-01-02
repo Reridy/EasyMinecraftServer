@@ -181,6 +181,48 @@ try {
   assert.deepEqual(rules, ["Inbound Allow True Any"]);
   log("친구 초대: 포트 열기, 방화벽 허용, 주소 가리기");
 
+  // 켜진 채로 백업하고, 바꾼 뒤 되돌리고 다시 켠다
+  const command = async (text, result) => {
+    await page.getByLabel("서버 명령").fill(text);
+    await page.keyboard.press("Enter");
+    await page.locator(".console div", { hasText: result }).last().waitFor();
+  };
+  const rows = page.locator(".backups li");
+  const openBackups = async () => {
+    await page.getByRole("button", { name: "백업", exact: true }).click();
+    await page.getByRole("button", { name: "지금 백업" }).waitFor();
+  };
+  const closePanel = () => page.getByRole("button", { name: "닫기" }).click();
+  await command("forceload add 0 0", "Marked chunk");
+  await command("setblock 0 100 0 minecraft:gold_block", "Changed the block");
+  await openBackups();
+  await rows.filter({ hasText: "자동" }).waitFor();
+  await until("백업 준비", () => page.getByRole("button", { name: "지금 백업" }).isEnabled());
+  await page.getByLabel("백업 이름").fill("보스전 직전");
+  await page.getByRole("button", { name: "지금 백업" }).click();
+  await rows.filter({ hasText: "보스전 직전" }).waitFor({ timeout: 90_000 });
+  assert.equal(await page.locator("dialog .error").count(), 0);
+  await shot("backups");
+  await closePanel();
+  await state("실행 중", 1);
+  await command("setblock 0 100 0 minecraft:air", "Changed the block");
+  await openBackups();
+  await rows.filter({ hasText: "보스전 직전" }).getByRole("button", { name: "되돌리기" }).click();
+  await page.getByText("이 시각 뒤에 지은 것과 얻은 아이템이 사라집니다").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "취소");
+  await shot("restore");
+  await page.getByRole("button", { name: "되돌리고 다시 켜기" }).click();
+  await until("서버가 꺼짐", async () => (await page.textContent(".state")) !== "실행 중");
+  await state("실행 중", 240);
+  await command("execute if block 0 100 0 minecraft:gold_block run say GOLD_IS_BACK", "] GOLD_IS_BACK");
+  await friend.waitFor({ timeout: 90_000 });
+  assert.equal(await page.locator(".server .error").count(), 0);
+  await openBackups();
+  await rows.filter({ hasText: "되돌리기 직전" }).waitFor();
+  await until("다시 켠 뒤의 자동 백업", async () => (await rows.filter({ hasText: "자동" }).count()) === 2);
+  await closePanel();
+  log("켜진 채로 백업, 되돌리고 다시 켜기, 친구 초대 다시 열기");
+
   // 우클릭 메뉴
   await item("내 서버").click({ button: "right" });
   assert.ok(await page.getByRole("menuitem", { name: "삭제" }).isDisabled());
@@ -202,11 +244,22 @@ try {
   await menu("촬영 서버", "복제");
   await item("촬영 서버 (복사본)").waitFor();
   await until("복제 끝", async () => !(await page.textContent(".servers")).includes("복제하는 중"));
+  // 복제본은 백업 없이 시작하고, 삭제할 때 고르면 백업도 휴지통으로 간다
+  await item("촬영 서버 (복사본)").click();
+  await openBackups();
+  await page.getByText("아직 백업이 없습니다").waitFor();
+  await page.getByRole("button", { name: "지금 백업" }).click();
+  await rows.filter({ hasText: "직접" }).waitFor({ timeout: 60_000 });
+  await closePanel();
+  assert.equal(readdirSync(join(data, "backups")).length, 2);
   await menu("촬영 서버 (복사본)", "삭제");
+  await page.getByLabel("백업 1개").check();
+  await shot("delete");
   await page.getByRole("button", { name: "휴지통으로 보내기" }).click();
   await item("촬영 서버 (복사본)").waitFor({ state: "detached" });
   assert.deepEqual(readdirSync(join(data, "servers")), ["server"]);
-  log("이름 변경, 설정, 복제, 휴지통 삭제");
+  assert.equal(readdirSync(join(data, "backups")).length, 1);
+  log("이름 변경, 설정, 복제, 백업과 함께 휴지통 삭제");
 
   // 켜진 채로 창을 닫으면 저장하고 끈다
   await page.getByRole("button", { name: "시작" }).click();

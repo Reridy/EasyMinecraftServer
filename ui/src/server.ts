@@ -1,4 +1,5 @@
 import { api, asFriendly, type Friendly, type ServerView } from "./api";
+import { BackupPanel, gigabytes } from "./backups";
 import { ConsoleView } from "./console";
 import { whole } from "./create";
 import { button, errorBox, field, fill, h, showDialog, type MenuItem } from "./dom";
@@ -24,6 +25,7 @@ export class ServerPage {
   private failure: Friendly | null = null;
   /** 촬영 화면에 집 주소가 나오지 않게, 누르기 전까지 친구용 주소를 가린다. */
   private showAddress = false;
+  private backups: BackupPanel | null = null;
 
   constructor(private view: ServerView) {
     const { id } = view;
@@ -67,7 +69,8 @@ export class ServerPage {
     this.title.textContent = view.name;
     this.state.textContent = view.stateText;
     this.state.dataset.state = view.state;
-    this.summary.textContent = view.summary;
+    this.summary.textContent = [view.summary, view.backupStep].filter(Boolean).join(" · ");
+    this.backups?.update(view);
     this.command.disabled = this.send.disabled = view.state !== "running";
 
     fill(this.actions, [view.state, view.busy, view.canForceStop], () => {
@@ -76,6 +79,7 @@ export class ServerPage {
       start.disabled = !isIdle(view);
       stop.disabled = !canStop(view);
       return [
+        button("백업", () => this.openBackups()),
         button("서버 폴더 열기", () => this.run(() => api.openFolder(id))),
         view.canForceStop && button("강제 종료", () => this.run(() => api.forceStop(id)), "danger"),
         isStopped(view) ? start : stop,
@@ -106,6 +110,14 @@ export class ServerPage {
       ),
     );
     void this.console.refresh();
+  }
+
+  openBackups() {
+    this.backups ??= new BackupPanel(
+      this.view,
+      (action) => void this.run(action),
+      () => (this.backups = null),
+    );
   }
 
   async run(action: () => Promise<unknown>) {
@@ -175,7 +187,11 @@ function onEnter(input: HTMLInputElement, action: () => unknown) {
 // ── 서버 목록의 우클릭 메뉴 ──
 
 /** `run`은 실패를 그 서버의 화면에 보여 준다. */
-export function serverMenu(s: ServerView, run: (action: () => Promise<unknown>) => void): MenuItem[] {
+export function serverMenu(
+  s: ServerView,
+  run: (action: () => Promise<unknown>) => void,
+  openBackups: () => void,
+): MenuItem[] {
   const copy = (text: string) => () => run(() => navigator.clipboard.writeText(text));
   return [
     isStopped(s)
@@ -187,10 +203,11 @@ export function serverMenu(s: ServerView, run: (action: () => Promise<unknown>) 
     { text: "서버 폴더 열기", run: () => run(() => api.openFolder(s.id)) },
     "line",
     { text: "이름 변경", key: "F2", run: () => renameServer(s), disabled: s.busy },
+    { text: "백업", run: openBackups },
     { text: "설정", run: () => run(() => editSettings(s)), disabled: !isIdle(s) },
     { text: "복제", run: () => run(() => api.duplicate(s.id)), disabled: !isIdle(s) },
     "line",
-    { text: "삭제", key: "Delete", run: () => deleteServer(s, run), disabled: !isIdle(s) },
+    { text: "삭제", key: "Delete", run: () => run(() => deleteServer(s, run)), disabled: !isIdle(s) },
   ];
 }
 
@@ -200,15 +217,18 @@ export function renameServer(s: ServerView) {
   showDialog({ title: "이름 변경", accept: "바꾸기", body: [field("서버 이름", name)], onAccept: () => api.rename(s.id, name.value) });
 }
 
-export function deleteServer(s: ServerView, run: (action: () => Promise<unknown>) => void) {
+export async function deleteServer(s: ServerView, run: (action: () => Promise<unknown>) => void) {
   if (!isIdle(s)) return;
+  const { items, total } = await api.backups(s.id);
+  const backups = h("input", { type: "checkbox" });
+  const keep = h("label", { className: "check" }, backups, `백업 ${items.length}개(${gigabytes(total)})도 휴지통으로 보내기`);
   const text = `'${s.name}' 서버를 삭제할까요?\n월드도 함께 삭제됩니다. 휴지통을 비우기 전까지는 복원할 수 있습니다.`;
   showDialog({
     title: "서버 삭제",
     accept: "휴지통으로 보내기",
     dangerous: true,
-    body: [h("p", { textContent: text })],
-    onAccept: async () => run(() => api.delete(s.id)),
+    body: [h("p", { textContent: text }), ...(items.length ? [keep] : [])],
+    onAccept: async () => run(() => api.delete(s.id, backups.checked)),
   });
 }
 

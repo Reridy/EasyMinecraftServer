@@ -1,82 +1,20 @@
 //! 공식 주소에서 Java와 Paper를 실제로 받아, 화면이 부르는 것과 같은 동작으로 켜고 끈다.
 
-use std::{fs, net::TcpStream, sync::Arc, time::Duration};
+mod common;
 
-use easyserver_core::{
-    controller::{Controller, ServerView},
-    paths::Paths,
-    process::State,
-    properties,
-    store::CreateRequest,
-};
+use std::{fs, net::TcpStream};
 
-struct App(Arc<Controller>);
-
-impl App {
-    fn open(root: &std::path::Path) -> Self {
-        Self(Controller::new(Paths::new(root), "0.0.0", "http://127.0.0.1:1", None))
-    }
-
-    fn view(&self, id: &str) -> ServerView {
-        self.0.snapshot().servers.into_iter().find(|s| s.id == id).expect("서버")
-    }
-
-    /// 바뀌었다는 알림만 따라가며 기다린다. 알림이 끊기면 화면도 멈추므로 여기서 실패한다.
-    async fn wait(&self, id: &str, what: &str, seconds: u64, done: impl Fn(&ServerView, &[String]) -> bool) {
-        let found = tokio::time::timeout(Duration::from_secs(seconds), async {
-            while !done(&self.view(id), &self.console(id)) {
-                self.0.changed().await;
-            }
-        });
-        if found.await.is_err() {
-            panic!("{what} 없음: {:?}\n{}", self.view(id), self.console(id).join("\n"));
-        }
-    }
-
-    async fn wait_line(&self, id: &str, text: &str) {
-        self.wait(id, text, 30, |_, lines| lines.iter().any(|l| l.contains(text))).await;
-    }
-
-    async fn start(&self, id: &str) {
-        self.0.start(id).await.unwrap();
-        self.wait(id, "실행 중", 180, |s, _| s.state == State::Running || s.error.is_some()).await;
-        assert_eq!(self.view(id).error, None, "{}", self.console(id).join("\n"));
-        self.wait_line(id, "]: Done (").await;
-    }
-
-    async fn stop(&self, id: &str) {
-        self.0.stop(id).await.unwrap();
-        self.wait(id, "꺼짐", 5, |s, _| s.state == State::Stopped).await;
-    }
-
-    fn console(&self, id: &str) -> Vec<String> {
-        self.0.console(id, 0).unwrap().lines
-    }
-}
+use common::App;
+use easyserver_core::{process::State, properties};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn create_build_restart_and_find_the_building() {
     let temp = tempfile::tempdir().unwrap();
     let app = App::open(temp.path());
     let version = app.0.versions().await.unwrap().remove(0);
-    let request = CreateRequest {
-        name: "내 서버".into(),
-        version,
-        memory_mb: 1024,
-        max_players: 5,
-        owner_nickname: "jeb_".into(),
-        eula_accepted: true,
-    };
-    let id = app.0.create(request).await.unwrap();
+    let (id, port) = app.create(version).await;
     assert!(app.view(&id).players[0].pending);
-
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let mut settings = app.0.settings(&id).unwrap();
-    settings.port = port;
-    app.0.apply_settings(&id, settings).unwrap();
     let file = app.0.folder(&id).unwrap().join("server.properties");
-    let text = fs::read_to_string(&file).unwrap();
-    fs::write(&file, properties::set(&text, &[("level-type", "minecraft:flat".into())])).unwrap();
     app.0.duplicate(&id).await.unwrap();
     let copy = app.0.snapshot().servers[1].id.clone();
 
@@ -85,7 +23,7 @@ async fn create_build_restart_and_find_the_building() {
     TcpStream::connect(("127.0.0.1", port)).unwrap();
 
     // 켜져 있는 동안에는 폴더를 건드리는 일을 막고, 같은 포트의 다른 서버는 켜지 않는다.
-    assert!(app.0.delete(&id, 0).await.is_err());
+    assert!(app.0.delete(&id, 0, false).await.is_err());
     assert!(app.0.duplicate(&id).await.is_err());
     assert!(app.0.prepare_update().await.is_err());
     app.0.start(&copy).await.unwrap();

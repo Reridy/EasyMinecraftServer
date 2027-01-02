@@ -1,5 +1,9 @@
 //! 화면이 부르는 모든 동작과, 화면에 보일 상태. 화면은 상태를 그리기만 한다.
 
+mod backups;
+
+pub use backups::BackupList;
+
 use std::{
     collections::VecDeque,
     net::SocketAddr,
@@ -26,7 +30,7 @@ use crate::{
     firewall, java, live_file, paper,
     paths::Paths,
     process::{Event, ServerProcess, State, preflight},
-    properties, recycle,
+    properties, recycle, restore,
     store::{self, CreateRequest, ServerInfo, Settings, Store},
     update::{Update, Updater},
     upnp::{self, Upnp},
@@ -79,6 +83,10 @@ struct Inner {
     port: u16,
     /// 복제나 삭제처럼 서버 폴더를 쓰는 중이면 그 설명. 이 동안에는 서버를 켤 수 없다.
     work: Option<String>,
+    /// 켜진 채로 백업하는 중이면 그 설명과 취소 표시. 서버는 계속 쓸 수 있다.
+    saving: Option<(String, CancellationToken)>,
+    /// 백업 목록이 바뀔 때마다 커진다.
+    backups: u64,
     error: Option<Friendly>,
     players: Vec<Player>,
     can_force_stop: bool,
@@ -142,6 +150,8 @@ pub struct ServerView {
     pub local_address: String,
     pub public_address: Option<String>,
     pub invite_step: Option<String>,
+    pub backup_step: Option<String>,
+    pub backups: u64,
 }
 
 impl Console {
@@ -161,6 +171,10 @@ impl Console {
 }
 
 impl Server {
+    fn settle(&self) -> Result<()> {
+        self.lock().settle()
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap()
     }
@@ -189,6 +203,8 @@ impl Server {
             local_address: if s.port == 25565 { "localhost".into() } else { format!("localhost:{}", s.port) },
             public_address: s.public_address.clone(),
             invite_step: s.invite.as_ref().map(|(step, _)| step.clone()),
+            backup_step: s.saving.as_ref().map(|(step, _)| step.clone()),
+            backups: s.backups,
         }
     }
 }
@@ -204,8 +220,28 @@ impl Inner {
         if self.info.pending_whitelist.len() != before { store::save(&self.info) } else { Ok(()) }
     }
 
+    fn cancel_saving(&self) {
+        if let Some((_, saving)) = &self.saving {
+            saving.cancel();
+        }
+    }
+
+    /// 중간에 끊긴 되돌리기를 마무리한다. 서버 폴더를 쓰기 전에 부른다.
+    fn settle(&mut self) -> Result<()> {
+        if restore::recover(&self.info.folder)? { self.reload() } else { Ok(()) }
+    }
+
+    /// 서버 폴더가 통째로 바뀐 뒤 다시 읽는다.
+    fn reload(&mut self) -> Result<()> {
+        if let Some(info) = store::load(self.info.folder.clone()) {
+            self.info = info;
+        }
+        self.port = store::read_port(&self.info.folder);
+        self.refresh_players()
+    }
+
     fn require_idle(&self) -> Result<()> {
-        if self.state == State::Stopped && self.work.is_none() {
+        if self.state == State::Stopped && self.work.is_none() && self.saving.is_none() {
             return Ok(());
         }
         Err(Friendly::new(
@@ -241,8 +277,21 @@ impl Controller {
             cancel_work: Mutex::default(),
             changed: Arc::default(),
         });
-        for info in this.store.list() {
-            this.add(info);
+        // 되돌리다가 앱이나 PC가 꺼졌으면 서버를 읽기 전에 마무리한다.
+        let unfinished: Vec<_> =
+            this.store.folders().into_iter().filter_map(|f| Some((restore::recover(&f).err()?, f))).collect();
+        let mut ids = vec![];
+        for mut info in this.store.list() {
+            // 탐색기로 서버 폴더를 복사하면 백업 ID도 같아진다. 나중 것은 새로 정하게 한다.
+            if info.backup_id.is_some() && ids.contains(&info.backup_id) {
+                info.backup_id = None;
+            }
+            ids.push(info.backup_id.clone());
+            let problem = unfinished.iter().find(|(_, f)| *f == info.folder).map(|(e, _)| e.clone());
+            let server = this.add(info);
+            if problem.is_some() {
+                server.lock().error = problem;
+            }
         }
         tokio::spawn(this.clone().keep_ports_open());
         this
@@ -317,7 +366,7 @@ impl Controller {
 
     pub async fn start(&self, id: &str) -> Result<()> {
         let server = self.get(id)?;
-        let info = {
+        {
             let mut s = server.lock();
             self.require_open()?;
             s.require_idle()?;
@@ -326,12 +375,19 @@ impl Controller {
             // 켜지기 전 틈에 삭제나 복제를 누르지 못하게 먼저 바꾼다.
             s.state = State::Starting;
             s.port = store::read_port(&s.info.folder);
-            s.info.clone()
-        };
+        }
         self.changed.notify_one();
-        let port = server.lock().port;
         let result = async {
-            spawn_blocking(move || preflight(port, info.memory_mb)).await??;
+            let target = server.clone();
+            let info = spawn_blocking(move || {
+                target.settle()?;
+                let s = target.lock();
+                let (port, info) = (s.port, s.info.clone());
+                drop(s);
+                preflight(port, info.memory_mb)?;
+                Ok::<_, Friendly>(info)
+            })
+            .await??;
             let java = java::executable(&self.paths, info.java_release);
             if !java.is_file() {
                 // 앱 폴더의 Java만 지워진 경우 서버를 새로 만들지 않아도 되게 다시 받는다.
@@ -367,6 +423,7 @@ impl Controller {
             if let Some((_, invite)) = &s.invite {
                 invite.cancel();
             }
+            s.cancel_saving();
             if server.process.state() == State::Stopped {
                 // 아직 프로세스를 켜기 전이면 start가 이 표시를 보고 그만둔다.
                 if s.state == State::Starting {
@@ -375,7 +432,11 @@ impl Controller {
                 return true;
             }
         }
-        if server.process.stop(STOP_TIMEOUT).await {
+        let stopped = server.process.stop(STOP_TIMEOUT).await;
+        while server.lock().saving.is_some() {
+            sleep(Duration::from_millis(20)).await; // 취소한 백업이 만들던 파일을 지우는 중
+        }
+        if stopped {
             return true;
         }
         let mut s = server.lock();
@@ -407,6 +468,7 @@ impl Controller {
         if s.work.is_some() {
             return s.require_idle();
         }
+        s.settle()?;
         s.info = store::rename(&s.info, name)?;
         self.changed.notify_one();
         Ok(())
@@ -420,6 +482,7 @@ impl Controller {
         let server = self.get(id)?;
         let mut s = server.lock();
         s.require_idle()?;
+        s.settle()?;
         s.info = store::apply_settings(&s.info, settings)?;
         s.port = settings.port;
         self.changed.notify_one();
@@ -429,9 +492,11 @@ impl Controller {
     pub async fn duplicate(self: &Arc<Self>, id: &str) -> Result<()> {
         let server = self.get(id)?;
         let _work = self.begin_work(&server, "복제하는 중")?;
-        let (this, target, info) = (self.clone(), server.clone(), server.lock().info.clone());
+        let (this, target) = (self.clone(), server.clone());
         let cancel = self.cancel_work.lock().unwrap().clone();
         let result = spawn_blocking(move || {
+            target.settle()?;
+            let info = target.lock().info.clone();
             this.store.duplicate(
                 &info,
                 |f| {
@@ -450,9 +515,19 @@ impl Controller {
     }
 
     /// 확인은 화면이 먼저 받는다. `owner`는 앱 창의 핸들.
-    pub async fn delete(&self, id: &str, owner: isize) -> Result<()> {
+    pub async fn delete(&self, id: &str, owner: isize, with_backups: bool) -> Result<()> {
         let server = self.get(id)?;
         let _work = self.begin_work(&server, "삭제하는 중")?;
+        // 백업을 먼저 보내야, 실패했을 때 서버가 목록에 남아 이유를 보고 다시 할 수 있다.
+        if let Some(dir) = self.backup_dir(&server).filter(|dir| with_backups && dir.exists())
+            && let Err(e) = recycle::send(&dir, owner).await
+        {
+            server.lock().error = Some(Friendly::new(
+                format!("백업을 휴지통으로 보내지 못해 서버도 그대로 두었습니다. {}", e.cause),
+                "백업 폴더를 열어 직접 지우거나, '백업도 휴지통으로 보내기'를 끄고 다시 삭제하세요.",
+            ));
+            return Ok(());
+        }
         let folder = server.lock().info.folder.clone();
         match recycle::send(&folder, owner).await {
             Ok(()) => self.servers.lock().unwrap().retain(|s| s.id != server.id),
@@ -657,9 +732,7 @@ impl Controller {
             self.reopen();
             return false;
         }
-        while self.creating.lock().unwrap().is_some()
-            || servers.iter().any(|s| s.lock().work.is_some() || s.lock().state != State::Stopped)
-        {
+        while self.creating.lock().unwrap().is_some() || servers.iter().any(|s| s.lock().require_idle().is_err()) {
             sleep(Duration::from_millis(50)).await;
         }
         self.close_ports().await;
@@ -692,6 +765,8 @@ impl Controller {
             state: State::Stopped,
             port: store::read_port(&info.folder),
             work: None,
+            saving: None,
+            backups: 0,
             error: None,
             players: vec![],
             can_force_stop: false,
@@ -704,7 +779,7 @@ impl Controller {
         let id = inner.info.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let server = Arc::new(Server { id, process: ServerProcess::new(events), inner: Mutex::new(inner) });
         self.servers.lock().unwrap().push(server.clone());
-        tokio::spawn(follow(server.clone(), received, self.changed.clone(), self.upnp.clone()));
+        tokio::spawn(follow(self.clone(), server.clone(), received));
         self.changed.notify_one();
         server
     }
@@ -760,12 +835,7 @@ impl Controller {
 }
 
 /// 서버 프로세스에서 온 소식을 순서대로 상태에 반영한다.
-async fn follow(
-    server: Arc<Server>,
-    mut events: mpsc::UnboundedReceiver<Event>,
-    changed: Arc<Notify>,
-    upnp: Arc<Upnp>,
-) {
+async fn follow(app: Arc<Controller>, server: Arc<Server>, mut events: mpsc::UnboundedReceiver<Event>) {
     let mut batch = Vec::new();
     while events.recv_many(&mut batch, 500).await > 0 {
         let mut whitelist_changed = false;
@@ -784,6 +854,9 @@ async fn follow(
                             for name in &s.info.pending_whitelist {
                                 server.process.send(&format!("whitelist add {name}"));
                             }
+                            tokio::spawn(app.clone().back_up_on_start(server.clone()));
+                        } else {
+                            s.cancel_saving();
                         }
                         if state == State::Stopped {
                             s.can_force_stop = false;
@@ -791,7 +864,7 @@ async fn follow(
                             if let Some((_, invite)) = &s.invite {
                                 invite.cancel();
                             }
-                            let (upnp, port) = (upnp.clone(), s.port);
+                            let (upnp, port) = (app.upnp.clone(), s.port);
                             tokio::spawn(async move { upnp.close(port).await });
                         }
                     }
@@ -808,7 +881,7 @@ async fn follow(
             })
             .await;
         }
-        changed.notify_one();
+        app.changed.notify_one();
     }
 }
 

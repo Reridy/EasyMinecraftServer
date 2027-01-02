@@ -4,7 +4,7 @@ use std::{process::Command, sync::Arc, time::Duration};
 
 use easyserver_core::{
     Friendly, Result,
-    controller::{ConsolePage, Controller, Snapshot},
+    controller::{BackupList, ConsolePage, Controller, Snapshot},
     memory,
     paper::PaperVersion,
     paths::Paths,
@@ -101,7 +101,7 @@ async fn duplicate(app: App<'_>, id: String) -> Result<()> {
 }
 
 #[tauri::command]
-async fn delete(app: App<'_>, window: WebviewWindow, id: String) -> Result<()> {
+async fn delete(app: App<'_>, window: WebviewWindow, id: String, with_backups: bool) -> Result<()> {
     #[cfg(windows)]
     let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     #[cfg(not(windows))]
@@ -109,7 +109,32 @@ async fn delete(app: App<'_>, window: WebviewWindow, id: String) -> Result<()> {
         let _ = window;
         0
     };
-    app.delete(&id, owner).await
+    app.delete(&id, owner, with_backups).await
+}
+
+#[tauri::command(async)]
+fn backups(app: App, id: &str) -> Result<BackupList> {
+    app.backups(id)
+}
+
+#[tauri::command]
+async fn back_up(app: App<'_>, id: String, name: String) -> Result<()> {
+    app.back_up(&id, &name).await
+}
+
+#[tauri::command]
+async fn online(app: App<'_>, id: String) -> Result<Option<u32>> {
+    app.online(&id).await
+}
+
+#[tauri::command]
+async fn restore(app: App<'_>, id: String, file: String, everything: bool, restart: bool) -> Result<()> {
+    app.restore(&id, &file, everything, restart).await
+}
+
+#[tauri::command(async)]
+fn open_backups(app: App, id: &str) -> Result<()> {
+    tauri_plugin_opener::open_path(app.backup_folder(id)?, None::<&str>).map_err(Friendly::unexpected)
 }
 
 #[tauri::command(async)]
@@ -232,6 +257,11 @@ fn main() {
             apply_settings,
             duplicate,
             delete,
+            backups,
+            back_up,
+            online,
+            restore,
+            open_backups,
             add_player,
             remove_player,
             open_risks,

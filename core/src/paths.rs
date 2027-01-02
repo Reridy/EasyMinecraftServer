@@ -28,6 +28,10 @@ impl Paths {
     pub fn java(&self) -> PathBuf {
         self.root.join("java")
     }
+    /// 서버 폴더 밖에 두어야 복제할 때 함께 복사되지 않는다.
+    pub fn backups(&self) -> PathBuf {
+        self.root.join("backups")
+    }
     /// 공유기에 열어 둔 포트의 기록.
     pub fn open_ports(&self) -> PathBuf {
         self.root.join("open-ports.json")
