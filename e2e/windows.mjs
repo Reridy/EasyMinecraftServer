@@ -110,6 +110,23 @@ execFileSync(installer, ["/S"]);
 assert.ok(existsSync(exe), "설치된 exe 없음");
 log("설치");
 
+// 백신처럼 끌 수 없는 다른 프로그램이 앱 파일을 열고 있어도 제거와 재설치가 된다
+const uninstall = () => execFileSync(join(process.env.LOCALAPPDATA, "Easy Minecraft Server", "uninstall.exe"), ["/S"]);
+const held = join(process.env.RUNNER_TEMP, "held");
+const hold = `$f = [IO.File]::Open('${exe}', 'Open', 'Read', 'ReadWrite, Delete'); Set-Content '${held}' $PID; Start-Sleep 600`;
+powershell(`$a = New-ScheduledTaskAction -Execute powershell -Argument '-NoProfile -EncodedCommand ${Buffer.from(hold, "utf16le").toString("base64")}'
+  Register-ScheduledTask hold -Action $a -User SYSTEM -RunLevel Highest | Start-ScheduledTask`);
+await until("다른 프로그램이 앱 파일을 엶", () => existsSync(held), 30);
+execFileSync(installer, ["/S"]);
+uninstall();
+await until("다른 프로그램이 파일을 연 채로 제거", () => !existsSync(exe), 30);
+assert.ok(powershell(`(Get-Process -Id ${readFileSync(held, "utf8").trim()}).Id`), "다른 프로그램을 꺼 버림");
+powershell("Stop-ScheduledTask hold; Unregister-ScheduledTask hold -Confirm:$false");
+await sleep(2000);
+execFileSync(installer, ["/S"]);
+assert.ok(existsSync(exe), "다시 설치한 exe 없음");
+log("다른 프로그램이 앱 파일을 열고 있어도 제거와 설치");
+
 let { app, browser, page } = await open(9222);
 const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`) });
 const item = (name) => page.getByRole("option", { name });
