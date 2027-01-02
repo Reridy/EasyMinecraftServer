@@ -1,12 +1,13 @@
 {
-  "name": "easyminecraftserver",
+  "name": "servernook",
   "private": true,
   "type": "module",
   "scripts": {
     "tauri": "tauri",
-    "dev": "vite ui",
+    "licenses": "node scripts/licenses.mjs",
+    "dev": "npm run licenses && vite ui",
     "check": "tsc -p ui",
-    "build": "tsc -p ui && vite build ui"
+    "build": "npm run licenses && tsc -p ui && vite build ui"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2.13.0",

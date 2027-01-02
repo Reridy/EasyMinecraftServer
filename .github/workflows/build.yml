@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev
@@ -27,8 +27,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: npm ci
@@ -36,18 +36,18 @@ jobs:
       - name: Recycle bin that cannot take the folder
         run: cargo test -p easyserver-core --locked --lib recycle -- --ignored
       # 앱을 만드는 파일이 그대로면 전에 만든 설치 파일을 다시 쓴다.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: installers
         with:
           path: artifacts
-          key: installers-${{ hashFiles('core/**', 'app/**', 'ui/**', 'Cargo.*', 'package*.json', '.github/workflows/build.yml') }}
+          key: installers-${{ hashFiles('core/**', 'app/**', 'ui/**', 'Cargo.*', 'package*.json', 'scripts/**', '.github/workflows/build.yml') }}
       - name: Build the installer
         if: steps.installers.outputs.cache-hit != 'true'
         shell: bash
         run: |
           mkdir -p artifacts
           npm run tauri build
-          cp target/release/bundle/nsis/*-setup.exe artifacts/EasyMinecraftServer-setup.exe
+          cp target/release/bundle/nsis/*-setup.exe artifacts/ServerNook-setup.exe
           rm target/release/bundle/nsis/*
       - name: Build a newer version to update to
         if: steps.installers.outputs.cache-hit != 'true'
@@ -57,7 +57,7 @@ jobs:
           cp target/release/bundle/nsis/*-setup.exe artifacts/newer-setup.exe
       # 시험하는 사람이 압축을 풀지 않게 exe 그대로 올린다. 산출물 이름은 파일 이름이 된다.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { path: artifacts/EasyMinecraftServer-setup.exe, archive: false, if-no-files-found: error }
+        with: { path: artifacts/ServerNook-setup.exe, archive: false, if-no-files-found: error }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: test-newer-setup, path: artifacts/newer-setup.exe, if-no-files-found: error, retention-days: 1 }
 
@@ -66,14 +66,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: artifacts, merge-multiple: true }
       - name: Use the installed app like a person
-        run: node e2e/windows.mjs artifacts/EasyMinecraftServer-setup.exe artifacts/newer-setup.exe 99.0.0 artifacts/screens
+        shell: bash
+        run: |
+          curl -sSfL -o artifacts/old-setup.exe https://github.com/Reridy/EasyMinecraftServer/releases/download/v0.2.0/EasyMinecraftServer-setup.exe
+          node e2e/windows.mjs artifacts/ServerNook-setup.exe artifacts/newer-setup.exe 99.0.0 artifacts/screens artifacts/old-setup.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: screens, path: artifacts/screens, if-no-files-found: ignore }
@@ -89,13 +92,15 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: EasyMinecraftServer-setup.exe, path: artifacts }
+        with: { name: ServerNook-setup.exe, path: artifacts }
       - run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "easyserver-app").version')
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "v$version 은 이미 릴리스됐습니다. 새로 내보내려면 Cargo.toml의 version을 올리세요."
           else
-            gh release create "v$version" artifacts/EasyMinecraftServer-setup.exe --target "$GITHUB_SHA" --title "$version" --generate-notes
+            # 0.2.0은 전 이름의 파일만 찾는다. 0.2.0을 쓰는 사람이 없어지면 뺀다.
+            cp artifacts/ServerNook-setup.exe artifacts/EasyMinecraftServer-setup.exe
+            gh release create "v$version" artifacts/ServerNook-setup.exe artifacts/EasyMinecraftServer-setup.exe --target "$GITHUB_SHA" --title "$version" --generate-notes --notes-file .github/release-notes.md
           fi
