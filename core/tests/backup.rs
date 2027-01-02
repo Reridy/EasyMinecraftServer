@@ -138,8 +138,7 @@ async fn back_up_and_restore(version: &str) {
     assert_eq!(app.view(id).state, State::Stopped);
     let text = fs::read_to_string(folder.join("server.properties")).unwrap();
     assert_eq!(properties::get(&text, "white-list"), Some("true"));
-    app.0.start(id).await.unwrap();
-    app.wait_line(id, "]: Done (").await;
+    app.start(id).await;
     app.expect_block(id, "gold_block").await;
     let log = app.console(id).join("\n");
     assert!(!log.contains("Exception") && app.view(id).error.is_none(), "{:?}\n{log}", app.view(id).error);
