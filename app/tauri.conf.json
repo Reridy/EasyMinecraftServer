@@ -23,6 +23,6 @@
     "copyright": "Copyright (c) 2027 Reridy. Not an official Minecraft product.",
     "targets": ["nsis"],
     "icon": ["icons/icon.png", "icons/icon.ico"],
-    "windows": { "nsis": { "installMode": "currentUser", "languages": ["Korean", "English"], "installerHooks": "nsis/hooks.nsh" } }
+    "windows": { "nsis": { "installerIcon": "icons/icon.ico", "uninstallerIcon": "icons/icon.ico", "installMode": "currentUser", "languages": ["Korean", "English"], "installerHooks": "nsis/hooks.nsh" } }
   }
 }
