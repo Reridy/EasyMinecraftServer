@@ -23,7 +23,8 @@
 
 ## 설계 결정
 - `core`(Rust, 서버 관리)와 `app`(Tauri 창), `ui`(TypeScript 화면)로 나눈다. 화면은 상태를 그리기만 하고, 콘솔은 번호로 이어서 가져가 알림을 놓쳐도 줄을 잃지 않는다.
-- 설치 이름은 "Easy Minecraft Server"다. Tauri는 `%LOCALAPPDATA%\설치 이름`에 설치하므로, 띄어 쓰지 않으면 서버 데이터 폴더와 같은 곳이 된다.
+- 앱 이름은 ServerNook이다(2027-01-02 사용자 결정). 마인크래프트 사용 지침이 Minecraft를 이름의 중심으로 쓰는 것을 금지하기 때문이다. 서버 데이터는 전 이름의 폴더(`%LOCALAPPDATA%\EasyMinecraftServer`)에 그대로 두고, Tauri는 `%LOCALAPPDATA%\설치 이름`에 설치하므로 둘은 겹치지 않는다.
+- 0.2.0("Easy Minecraft Server")에서 업데이트하면 설치 프로그램이 전 이름의 앱과 바로 가기를 지우고 새로 만든다. 앱의 식별자(`identifier`)는 두 앱이 함께 켜지지 않게 바꾸지 않는다.
 - Tauri 업데이트 플러그인은 쓰지 않는다. 별도 서명 키를 GitHub에 두면 저장소를 빼앗겼을 때 함께 빼앗겨 얻는 것이 적다. 대신 GitHub 계정의 2단계 인증을 켜 두고, 널리 알리기 전에 코드 서명을 검토한다.
 
 - 설치와 제거 프로그램은 켜져 있는 앱을 강제로 끄지 않고 닫아 달라고 한다. Tauri의 기본 동작은 월드를 저장하지 않고 끄며, 백신이 앱 파일을 읽기만 해도 "닫을 권한이 부족합니다"라며 멈춘다([Tauri 이슈](https://github.com/tauri-apps/tauri/issues/16809)). `app/nsis`에서 이 확인만 바꿨다.
