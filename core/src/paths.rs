@@ -19,6 +19,7 @@ impl Paths {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
+        // 앱의 전 이름이다. 만들어 둔 서버를 옮기지 않으려고 그대로 쓴다.
         Self::new(base.join("EasyMinecraftServer"))
     }
 

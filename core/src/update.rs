@@ -11,7 +11,7 @@ use crate::{
     paper::parse_version,
 };
 
-pub const INSTALLER: &str = "EasyMinecraftServer-setup.exe";
+pub const INSTALLER: &str = "EasyServer-setup.exe";
 
 #[derive(Clone)]
 pub struct Updater {

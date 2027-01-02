@@ -1,6 +1,6 @@
 // 설치한 진짜 앱을 Windows에서 켜고, 사람이 누르는 것처럼 WebView2 화면을 조작한다.
 // 앱 데이터와 설치 위치를 실제로 쓰므로 CI의 일회용 PC에서만 돌린다.
-// 사용: node e2e/windows.mjs <설치 파일> <더 높은 버전의 설치 파일> <그 버전> <스크린샷 폴더>
+// 사용: node e2e/windows.mjs <설치 파일> <더 높은 버전의 설치 파일> <그 버전> <스크린샷 폴더> <0.2.0 설치 파일>
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,9 +13,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright-core";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true", "CI에서만 돌립니다.");
-const [installer, newer, newVersion, shots] = process.argv.slice(2);
+const [installer, newer, newVersion, shots, old] = process.argv.slice(2);
 const data = join(process.env.LOCALAPPDATA, "EasyMinecraftServer");
-const exe = join(process.env.LOCALAPPDATA, "Easy Minecraft Server", "EasyMinecraftServer.exe");
+const exe = join(process.env.LOCALAPPDATA, "EasyServer", "EasyServer.exe");
 mkdirSync(shots, { recursive: true });
 
 const powershell = (script) => execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).trim();
@@ -32,7 +32,7 @@ const file = readFileSync(newer);
 const fake = createServer((request, response) => {
   if (request.url === "/repo/asset") return response.end(file);
   const digest = `sha256:${createHash("sha256").update(file).digest("hex")}`;
-  const assets = [{ name: "EasyMinecraftServer-setup.exe", url: `${repo}/asset`, digest }];
+  const assets = [{ name: "EasyServer-setup.exe", url: `${repo}/asset`, digest }];
   response.end(JSON.stringify({ tag_name: `v${newVersion}`, body: "- 시험용 새 버전", assets }));
 });
 await new Promise((ready) => fake.listen(0, "127.0.0.1", ready));
@@ -73,7 +73,7 @@ await new Promise((ready) => search.bind(0, "127.0.0.1", ready));
 /** 화면에 연결하지 못하면 바탕 화면과 프로세스 목록을 남긴다. */
 function explainNoScreen(app, problem) {
   console.log("연결 오류:", problem?.message, "\n앱 종료 코드:", app.exitCode);
-  const names = "msedgewebview2.exe|EasyMinecraftServer.exe";
+  const names = "msedgewebview2.exe|EasyServer.exe";
   console.log(powershell(`Get-CimInstance Win32_Process | ? Name -match '${names}' | % { $_.CommandLine }`));
   const image = join(process.cwd(), shots, "desktop.png");
   powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -86,7 +86,7 @@ function explainNoScreen(app, problem) {
 async function open(port) {
   // 관리자 권한으로 도는 CI에서는 WebView2가 환경 변수를 무시하므로 정책 레지스트리로 조작용 포트를 연다.
   const policy = "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
-  execFileSync("reg", ["add", policy, "/v", "EasyMinecraftServer.exe", "/d", `--remote-debugging-port=${port}`, "/f"]);
+  execFileSync("reg", ["add", policy, "/v", "EasyServer.exe", "/d", `--remote-debugging-port=${port}`, "/f"]);
   const env = { ...process.env, EASYSERVER_UPDATE_REPO: repo, EASYSERVER_UPNP_ROUTER: `127.0.0.1:${search.address().port}` };
   const app = spawn(exe, { env, stdio: "ignore" });
   let browser, problem;
@@ -106,12 +106,21 @@ async function open(port) {
   return { app, browser, page };
 }
 
-execFileSync(installer, ["/S"]);
+// 이름이 바뀌기 전의 0.2.0이 하는 것과 같은 방법으로 업데이트하면 전 앱이 남지 않는다
+const oldExe = join(process.env.LOCALAPPDATA, "Easy Minecraft Server", "EasyMinecraftServer.exe");
+const shortcut = (name) => existsSync(join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", `${name}.lnk`));
+const registered = (name) => powershell(`Test-Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${name}'`) === "True";
+execFileSync(old, ["/S"]);
+assert.ok(existsSync(oldExe) && shortcut("Easy Minecraft Server") && registered("Easy Minecraft Server"), "0.2.0 설치 안 됨");
+execFileSync(installer, ["/P", "/UPDATE"]);
 assert.ok(existsSync(exe), "설치된 exe 없음");
-log("설치");
+assert.ok(!existsSync(join(oldExe, "..")), "전 앱의 폴더가 남음");
+assert.ok(!shortcut("Easy Minecraft Server") && !registered("Easy Minecraft Server"), "전 앱의 바로 가기나 등록이 남음");
+assert.ok(shortcut("EasyServer") && registered("EasyServer"), "새 바로 가기나 등록이 없음");
+log("0.2.0에서 업데이트");
 
 // 백신처럼 끌 수 없는 다른 프로그램이 앱 파일을 열고 있어도 제거와 재설치가 된다
-const uninstall = () => execFileSync(join(process.env.LOCALAPPDATA, "Easy Minecraft Server", "uninstall.exe"), ["/S"]);
+const uninstall = () => execFileSync(join(process.env.LOCALAPPDATA, "EasyServer", "uninstall.exe"), ["/S"]);
 const held = join(process.env.RUNNER_TEMP, "held");
 const hold = `$f = [IO.File]::Open('${exe}', 'Open', 'Read', 'ReadWrite, Delete'); Set-Content '${held}' $PID; Start-Sleep 600`;
 powershell(`$a = New-ScheduledTaskAction -Execute powershell -Argument '-NoProfile -EncodedCommand ${Buffer.from(hold, "utf16le").toString("base64")}'
@@ -213,7 +222,7 @@ try {
   await state("실행 중", 240);
   assert.ok(processes("java") > 0);
   const closed = new Promise((resolve) => app.once("exit", resolve));
-  powershell(`(Get-Process EasyMinecraftServer).CloseMainWindow()`);
+  powershell(`(Get-Process EasyServer).CloseMainWindow()`);
   assert.equal(await Promise.race([closed, sleep(90_000, "닫히지 않음")]), 0);
   assert.equal(processes("java"), 0);
   assert.match(readFileSync(join(data, "servers", "server", "logs", "latest.log"), "utf8"), /Saving worlds[^]*All RegionFile I\/O tasks to complete/);
@@ -228,11 +237,11 @@ try {
   assert.equal(await Promise.race([exited, sleep(60_000, "닫히지 않음")]), 0);
   const installed = () => powershell(`(Get-Item '${exe}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`);
   await until("새 버전 설치", () => installed() === newVersion, 120);
-  await until("새 버전이 스스로 켜짐", () => processes("EasyMinecraftServer") === 1, 60);
+  await until("새 버전이 스스로 켜짐", () => processes("EasyServer") === 1, 60);
   log("업데이트 설치와 자동 재실행");
 
   // 업데이트한 앱에서도 서버가 그대로 있다
-  powershell("Stop-Process -Name EasyMinecraftServer -Force");
+  powershell("Stop-Process -Name EasyServer -Force");
   await sleep(2000);
   ({ app, browser, page } = await open(9224));
   await item("촬영 서버").waitFor();
@@ -240,7 +249,13 @@ try {
   await page.getByRole("button", { name: "업데이트 확인" }).click();
   await page.getByText("최신 버전입니다").waitFor();
   await shot("updated");
-  log("업데이트 뒤에도 서버 유지");
+  await page.getByRole("button", { name: "비공식 앱 · 정보" }).click();
+  await page.getByText("NOT AN OFFICIAL MINECRAFT PRODUCT").waitFor();
+  await page.getByRole("button", { name: "오픈소스 라이선스 보기" }).click();
+  await page.locator(".licenses", { hasText: "Microsoft WebView2 SDK" }).waitFor();
+  await shot("about");
+  await page.keyboard.press("Escape");
+  log("업데이트 뒤에도 서버 유지, 비공식 고지와 라이선스");
 
   // 켜진 채로 제거하면 앱을 강제로 끄지 않고 닫기를 기다리며, 서버와 월드는 남긴다
   const world = () => readdirSync(join(data, "servers", "server"), { recursive: true }).some((f) => f.endsWith("level.dat"));
@@ -249,7 +264,7 @@ try {
   await sleep(5000);
   assert.equal(app.exitCode, null, "제거 프로그램이 앱을 끔");
   assert.ok(existsSync(exe));
-  powershell(`(Get-Process EasyMinecraftServer).CloseMainWindow()`);
+  powershell(`(Get-Process EasyServer).CloseMainWindow()`);
   await until("앱을 닫은 뒤 제거", () => !existsSync(exe), 40);
   assert.equal(app.exitCode, 0);
   assert.ok(world(), "월드가 지워짐");

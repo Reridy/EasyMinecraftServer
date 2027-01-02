@@ -8,7 +8,9 @@ use crate::{Friendly, Result};
 
 pub type Progress<'a> = &'a (dyn Fn(f64) + Send + Sync);
 
-pub const USER_AGENT: &str = concat!("easy-server-app/", env!("CARGO_PKG_VERSION"));
+/// PaperMC은 프로그램 이름과 연락할 주소를 요구한다.
+pub const USER_AGENT: &str =
+    concat!("EasyServer/", env!("CARGO_PKG_VERSION"), " (https://github.com/Reridy/EasyMinecraftServer)");
 
 /// 연결이 살아 있는데 데이터가 오지 않는 상태로 영원히 기다리지 않는다.
 const STALL: Duration = Duration::from_secs(60);
