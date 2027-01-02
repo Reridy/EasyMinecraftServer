@@ -241,6 +241,19 @@ try {
   await page.getByText("최신 버전입니다").waitFor();
   await shot("updated");
   log("업데이트 뒤에도 서버 유지");
+
+  // 켜진 채로 제거하면 앱을 강제로 끄지 않고 닫기를 기다리며, 서버와 월드는 남긴다
+  const world = () => readdirSync(join(data, "servers", "server"), { recursive: true }).some((f) => f.endsWith("level.dat"));
+  assert.ok(world());
+  uninstall();
+  await sleep(5000);
+  assert.equal(app.exitCode, null, "제거 프로그램이 앱을 끔");
+  assert.ok(existsSync(exe));
+  powershell(`(Get-Process EasyMinecraftServer).CloseMainWindow()`);
+  await until("앱을 닫은 뒤 제거", () => !existsSync(exe), 40);
+  assert.equal(app.exitCode, 0);
+  assert.ok(world(), "월드가 지워짐");
+  log("앱을 닫으면 제거되고 서버와 월드는 남음");
 } catch (error) {
   await shot("failure").catch(() => {});
   writeFileSync(join(shots, "failure.txt"), `${error.stack}\n\n${await page.textContent("body").catch(() => "")}`);
