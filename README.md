@@ -4,7 +4,7 @@
 Paper 서버 생성, 실행, 공유기 포트를 자동으로 여는(UPnP) 친구 초대, 월드 백업과 되돌리기를 시험하는 단계입니다.
 
 ## 받기
-저장소의 Releases에서 `EasyMinecraftServer-setup.exe`를 받아 실행합니다. 아직 릴리스가 없으면 Actions 탭에서 최근 성공한 `build` 실행의 `EasyMinecraftServer-setup`을 받습니다.
+저장소의 Releases에서 `EasyMinecraftServer-setup.exe`를 받아 실행합니다. 아직 릴리스가 없으면 Actions 탭에서 최근 성공한 `build` 실행의 `EasyMinecraftServer-setup.exe`를 받습니다.
 서명하지 않은 파일이라 Windows 보안 경고가 뜰 수 있습니다. 그다음부터는 앱 왼쪽 아래의 [업데이트 확인]으로 새 버전을 받습니다.
 서버, 백업, Java는 `%LOCALAPPDATA%\EasyMinecraftServer`에 저장되며, 앱을 지워도 남습니다.
 

@@ -55,9 +55,10 @@ jobs:
         run: |
           npm run tauri build -- --config '{"version":"99.0.0"}'
           cp target/release/bundle/nsis/*-setup.exe artifacts/newer-setup.exe
-      - uses: actions/upload-artifact@v4
-        with: { name: EasyMinecraftServer-setup, path: artifacts/EasyMinecraftServer-setup.exe, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      # 시험하는 사람이 압축을 풀지 않게 exe 그대로 올린다. 산출물 이름은 파일 이름이 된다.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { path: artifacts/EasyMinecraftServer-setup.exe, archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: test-newer-setup, path: artifacts/newer-setup.exe, if-no-files-found: error, retention-days: 1 }
 
   windows-app:
@@ -69,11 +70,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: artifacts, merge-multiple: true }
       - name: Use the installed app like a person
         run: node e2e/windows.mjs artifacts/EasyMinecraftServer-setup.exe artifacts/newer-setup.exe 99.0.0 artifacts/screens
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: screens, path: artifacts/screens, if-no-files-found: ignore }
 
@@ -89,8 +90,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: EasyMinecraftServer-setup, path: artifacts }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: EasyMinecraftServer-setup.exe, path: artifacts }
       - run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "easyserver-app").version')
           if gh release view "v$version" >/dev/null 2>&1; then
