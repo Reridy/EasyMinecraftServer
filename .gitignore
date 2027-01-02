@@ -2,6 +2,7 @@ node_modules/
 target/
 gen/
 ui/dist/
+ui/licenses.txt
 artifacts/
 .vs/
 *.user

@@ -31,12 +31,14 @@ export class UpdatePanel {
           install,
           found.notes && button("바뀐 점", () => showNotes(found.version, found.notes), "link"),
           h("small", { textContent: hint }),
+          about(current),
           error,
         ];
       }
       return [
         h("small", { textContent: this.message || `버전 ${current}` }),
         button("업데이트 확인", () => void this.check(), "link"),
+        about(current),
         error,
       ];
     });
@@ -64,6 +66,25 @@ export class UpdatePanel {
     }
     this.draw();
   }
+}
+
+const about = (version: string) => button("비공식 앱 · 정보", () => showAbout(version), "link");
+
+function showAbout(version: string) {
+  const licenses = h("pre", { className: "licenses", tabIndex: 0, hidden: true });
+  const show = button("오픈소스 라이선스 보기", async () => {
+    // 길어서 볼 때만 읽는다.
+    licenses.textContent = (await import("../licenses.txt?raw")).default;
+    licenses.hidden = false;
+    show.remove();
+  });
+  const text = [
+    `ServerNook ${version}`,
+    "Mojang과 Microsoft가 만들거나 승인한 프로그램이 아니며, 두 회사와 관련이 없습니다.\nNOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
+    "만든 사람: Reridy (MIT 라이선스, 보증 없음)\n문의: https://github.com/Reridy/EasyMinecraftServer/issues",
+  ];
+  const body = [...text.map((textContent) => h("p", { className: "notes", textContent })), show, licenses];
+  showDialog({ title: "정보", accept: "확인", body, onAccept: async () => {} });
 }
 
 function showNotes(version: string, notes: string) {
