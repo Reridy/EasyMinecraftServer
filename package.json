@@ -1,0 +1,18 @@
+{
+  "name": "easyminecraftserver",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "vite ui",
+    "check": "tsc -p ui",
+    "build": "tsc -p ui && vite build ui"
+  },
+  "devDependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
