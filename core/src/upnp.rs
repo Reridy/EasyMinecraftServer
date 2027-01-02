@@ -24,7 +24,7 @@ use crate::{Friendly, Result, live_file};
 /// 앱이 비정상 종료돼도 공유기가 스스로 닫게 하는 시간. 그 전에 `open`을 다시 불러 늘린다.
 const LEASE_SECONDS: u32 = 60 * 60;
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(6);
-const NAME: &str = "EasyServer";
+const NAME: &str = "EasyMCServer";
 
 pub struct Upnp {
     file: PathBuf,

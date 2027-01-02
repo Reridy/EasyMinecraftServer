@@ -31,7 +31,7 @@ pub async fn allow(java: &Path) -> Result<()> {
     }
     let change = format!(
         "{rules}$rules|Remove-NetFirewallRule;\
-         New-NetFirewallRule -DisplayName 'EasyServer' -Direction Inbound -Action Allow -Protocol TCP -Program $java|Out-Null"
+         New-NetFirewallRule -DisplayName 'EasyMCServer' -Direction Inbound -Action Allow -Protocol TCP -Program $java|Out-Null"
     );
     let elevate = format!(
         "try{{$p=Start-Process -FilePath (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -WindowStyle Hidden \

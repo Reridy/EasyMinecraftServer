@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
 
 // 저장소 이름이 바뀌어도 GitHub이 새 주소로 보내 준다.
 const REPO: &str = "https://api.github.com/repos/Reridy/EasyMinecraftServer";
-const TITLE: &str = "EasyServer";
+const TITLE: &str = "EasyMCServer";
 const EULA: &str = "https://www.minecraft.net/ko-kr/eula";
 
 type App<'a> = State<'a, Arc<Controller>>;

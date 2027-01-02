@@ -79,7 +79,7 @@ function showAbout(version: string) {
     show.remove();
   });
   const text = [
-    `EasyServer ${version}`,
+    `EasyMCServer ${version}`,
     "Mojang과 Microsoft가 만들거나 승인한 프로그램이 아니며, 두 회사와 관련이 없습니다.\nNOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
     "만든 사람: Reridy (MIT 라이선스, 보증 없음)\n문의: https://github.com/Reridy/EasyMinecraftServer/issues",
   ];
