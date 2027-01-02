@@ -13,6 +13,15 @@ use easyserver_core::{
 
 pub struct App(pub Arc<Controller>);
 
+/// 시험이 실패해도 서버를 끈다. Windows에서는 켜진 서버의 출력을 기다리느라 시험이 끝나지 않는다.
+impl Drop for App {
+    fn drop(&mut self) {
+        for server in self.0.snapshot().servers {
+            let _ = self.0.force_stop(&server.id);
+        }
+    }
+}
+
 impl App {
     pub fn open(root: &std::path::Path) -> Self {
         Self(Controller::new(Paths::new(root), "0.0.0", "http://127.0.0.1:1", None))
