@@ -23,6 +23,18 @@ export interface ServerView {
   localAddress: string;
   publicAddress: string | null;
   inviteStep: string | null;
+  backupStep: string | null;
+  /** 백업 목록이 바뀔 때마다 커진다. */
+  backups: number;
+}
+
+export interface Backup {
+  file: string;
+  size: number;
+  time: number;
+  name: string;
+  reason: "manual" | "auto" | "beforeRestore";
+  skipped: string[];
 }
 
 export interface Snapshot {
@@ -73,7 +85,14 @@ export const api = {
   stop: forServer("stop"),
   forceStop: forServer("force_stop"),
   duplicate: forServer("duplicate"),
-  delete: forServer("delete"),
+  delete: (id: string, withBackups: boolean) => invoke<void>("delete", { id, withBackups }),
+  backups: forServer<{ items: Backup[]; total: number }>("backups"),
+  deleteBackup: (id: string, file: string) => invoke<void>("delete_backup", { id, file }),
+  backUp: (id: string, name: string) => invoke<void>("back_up", { id, name }),
+  online: forServer<number | null>("online"),
+  restore: (id: string, file: string, everything: boolean, restart: boolean) =>
+    invoke<void>("restore", { id, file, everything, restart }),
+  openBackups: forServer("open_backups"),
   openRisks: forServer<string[]>("open_risks"),
   invite: forServer("invite"),
   cancelInvite: forServer("cancel_invite"),

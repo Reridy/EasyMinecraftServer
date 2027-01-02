@@ -4,7 +4,7 @@ use std::{process::Command, sync::Arc, time::Duration};
 
 use easyserver_core::{
     Friendly, Result,
-    controller::{ConsolePage, Controller, Snapshot},
+    controller::{BackupList, ConsolePage, Controller, Snapshot},
     memory,
     paper::PaperVersion,
     paths::Paths,
@@ -101,16 +101,50 @@ async fn duplicate(app: App<'_>, id: String) -> Result<()> {
     app.duplicate(&id).await
 }
 
-#[tauri::command]
-async fn delete(app: App<'_>, window: WebviewWindow, id: String) -> Result<()> {
+/// 휴지통 확인 창이 뒤에 숨지 않게 할 앱 창의 핸들.
+fn owner(window: &WebviewWindow) -> isize {
     #[cfg(windows)]
-    let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    return window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     #[cfg(not(windows))]
-    let owner = {
+    {
         let _ = window;
         0
-    };
-    app.delete(&id, owner).await
+    }
+}
+
+#[tauri::command]
+async fn delete(app: App<'_>, window: WebviewWindow, id: String, with_backups: bool) -> Result<()> {
+    app.delete(&id, owner(&window), with_backups).await
+}
+
+#[tauri::command]
+async fn delete_backup(app: App<'_>, window: WebviewWindow, id: String, file: String) -> Result<()> {
+    app.delete_backup(&id, &file, owner(&window)).await
+}
+
+#[tauri::command(async)]
+fn backups(app: App, id: &str) -> Result<BackupList> {
+    app.backups(id)
+}
+
+#[tauri::command]
+async fn back_up(app: App<'_>, id: String, name: String) -> Result<()> {
+    app.back_up(&id, &name).await
+}
+
+#[tauri::command]
+async fn online(app: App<'_>, id: String) -> Result<Option<u32>> {
+    app.online(&id).await
+}
+
+#[tauri::command]
+async fn restore(app: App<'_>, id: String, file: String, everything: bool, restart: bool) -> Result<()> {
+    app.restore(&id, &file, everything, restart).await
+}
+
+#[tauri::command(async)]
+fn open_backups(app: App, id: &str) -> Result<()> {
+    tauri_plugin_opener::open_path(app.backup_folder(id)?, None::<&str>).map_err(Friendly::unexpected)
 }
 
 #[tauri::command(async)]
@@ -233,6 +267,12 @@ fn main() {
             apply_settings,
             duplicate,
             delete,
+            delete_backup,
+            backups,
+            back_up,
+            online,
+            restore,
+            open_backups,
             add_player,
             remove_player,
             open_risks,

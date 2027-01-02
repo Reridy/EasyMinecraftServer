@@ -84,7 +84,10 @@ async function refresh() {
 list.oncontextmenu = (e) => {
   const id = (e.target as Element).closest<HTMLElement>("li")?.dataset.id;
   const server = snapshot.servers.find((s) => s.id === id);
-  if (server) showMenu(e.clientX, e.clientY, serverMenu(server, runOn(server)));
+  if (server) showMenu(e.clientX, e.clientY, serverMenu(server, runOn(server), () => {
+    select(server.id);
+    pageOf(server).openBackups();
+  }));
 };
 list.onkeydown = (e) => {
   const { servers } = snapshot;
@@ -97,7 +100,7 @@ list.onkeydown = (e) => {
   const current = servers[index];
   if (!current) return;
   if (e.key === "F2") renameServer(current);
-  if (e.key === "Delete") deleteServer(current, runOn(current));
+  if (e.key === "Delete") runOn(current)(() => deleteServer(current, runOn(current)));
 };
 // 웹 페이지용 기본 메뉴(새로 고침 등)는 글을 고치는 칸에서만 쓴다.
 addEventListener("contextmenu", (e) => {

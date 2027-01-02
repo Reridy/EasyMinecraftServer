@@ -1,4 +1,4 @@
-//! 폴더를 Windows 휴지통으로 보낸다. 휴지통에 넣을 수 없으면 영구 삭제하지 않고 멈춘다.
+//! 폴더나 파일을 Windows 휴지통으로 보낸다. 휴지통에 넣을 수 없으면 영구 삭제하지 않고 멈춘다.
 
 use std::path::Path;
 
@@ -138,6 +138,10 @@ mod platform {
     }
 
     fn size(folder: &Path) -> io::Result<u64> {
+        let data = fs::metadata(folder)?;
+        if data.is_file() {
+            return Ok(data.len());
+        }
         let mut total = 0;
         for entry in fs::read_dir(folder)? {
             let entry = entry?;
@@ -239,14 +243,18 @@ mod tests {
             let temp = tempfile::tempdir().unwrap();
             let folder = world(temp.path());
             fs::write(folder.join("big.bin"), vec![0; 5_000_000]).unwrap();
+            let file = temp.path().join("backup.zip");
+            fs::write(&file, vec![0; 5_000_000]).unwrap();
             let drive = &temp.path().to_str().unwrap()[..2];
             let key = format!(
                 "$v = (mountvol {drive}\\ /L).Trim(); $id = $v.Substring($v.IndexOf('{{'), 38); $k = \"HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\$id\"; "
             );
             powershell(&format!("{key} New-Item $k -Force; Set-ItemProperty $k {setting} 1 -Type DWord"));
             let result = send(&folder, 0).await;
+            let file_result = send(&file, 0).await;
             powershell(&format!("{key} Remove-ItemProperty $k {setting}"));
             assert!(result.is_err(), "{setting}");
+            assert!(file_result.is_err() && file.exists(), "{setting}");
             assert_eq!(fs::read_to_string(folder.join("world/r.0.0.mca")).unwrap(), "original", "{setting}");
         }
     }

@@ -38,6 +38,8 @@ pub struct ServerProcess {
     state: watch::Sender<State>,
     events: mpsc::UnboundedSender<Event>,
     running: Mutex<Option<Running>>,
+    /// 명령의 결과를 기다리는 곳.
+    listeners: Mutex<Vec<mpsc::UnboundedSender<String>>>,
 }
 
 struct Running {
@@ -47,7 +49,12 @@ struct Running {
 
 impl ServerProcess {
     pub fn new(events: mpsc::UnboundedSender<Event>) -> Arc<Self> {
-        Arc::new(Self { state: watch::Sender::new(State::Stopped), events, running: Mutex::default() })
+        Arc::new(Self {
+            state: watch::Sender::new(State::Stopped),
+            events,
+            running: Mutex::default(),
+            listeners: Mutex::default(),
+        })
     }
 
     pub fn state(&self) -> State {
@@ -126,6 +133,13 @@ impl ServerProcess {
         }
     }
 
+    /// 지금부터 나오는 줄. 머리말은 빼고 내용만 준다.
+    pub fn listen(&self) -> mpsc::UnboundedReceiver<String> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        self.listeners.lock().unwrap().push(sender);
+        receiver
+    }
+
     /// 월드를 저장하고 끈다. 제한 시간 안에 꺼지지 않으면 false를 돌려주고 강제로 끄지는 않는다.
     pub async fn stop(&self, timeout: Duration) -> bool {
         let asked = self.state.send_if_modified(|s| {
@@ -168,6 +182,7 @@ impl ServerProcess {
             raw.clear();
             let (problem, ready) = (diagnosis::explain(&line), is_ready(&line));
             let unknown_player = line.contains(diagnosis::UNKNOWN_PLAYER);
+            self.listeners.lock().unwrap().retain(|l| l.send(content(&line).to_owned()).is_ok());
             let _ = self.events.send(Event::Line(line));
             if let Some(problem) = problem {
                 if !unknown_player {
@@ -214,6 +229,13 @@ pub fn preflight(port: u16, memory_mb: u32) -> Result<()> {
     }
 }
 
+/// "[10:00:00 INFO]: " 뒤의 내용. 26.4부터는 명령의 결과에 "System chat: "이 붙는다.
+/// 채팅은 "<이름> "으로 시작하므로, 내용 전체를 비교하면 명령의 결과와 헷갈리지 않는다.
+fn content(line: &str) -> &str {
+    let content = line.split_once("]: ").map_or(line, |(_, rest)| rest);
+    content.strip_prefix("System chat: ").unwrap_or(content)
+}
+
 /// "]: Done (12.3s)!"이 나오면 접속할 수 있다.
 fn is_ready(line: &str) -> bool {
     let time = line.split_once("]: Done (").and_then(|(_, rest)| rest.split_once("s)!"));
@@ -243,6 +265,18 @@ mod tests {
         assert!(is_ready("[10:00:00 INFO]: Done (3.241s)! For help, type \"help\""));
         assert!(!is_ready("[10:00:00 INFO]: <Steve> Done (3.2s)!"));
         assert!(!is_ready("[10:00:00 INFO]: Done (soon)!"));
+    }
+
+    #[test]
+    fn command_results_differ_from_chat() {
+        for line in ["[10:00:00 INFO]: Saved the game", "[10:00:00 INFO]: System chat: Saved the game"] {
+            assert_eq!(content(line), "Saved the game");
+        }
+        for line in
+            ["[10:00:00 INFO]: <Steve> Saved the game", "[10:00:00 INFO]: <Steve> ]: System chat: Saved the game"]
+        {
+            assert_ne!(content(line), "Saved the game");
+        }
     }
 
     #[test]

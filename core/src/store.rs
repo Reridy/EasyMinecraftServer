@@ -18,7 +18,7 @@ use crate::{
 pub const JAR_NAME: &str = "paper.jar";
 pub const MAX_NAME_LENGTH: usize = 50;
 const PROPERTIES: &str = "server.properties";
-const INFO: &str = "easyserver.json";
+pub(crate) const INFO: &str = "easyserver.json";
 
 /// 서버 폴더의 easyserver.json. C#판과 같은 형식이라 두 판이 같은 서버를 읽는다.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +32,9 @@ pub struct ServerInfo {
     /// 서버가 켜지면 화이트리스트에 넣을 닉네임.
     #[serde(default)]
     pub pending_whitelist: Vec<String>,
+    /// 백업 폴더의 이름. 서버 폴더 이름은 서버를 지우면 다시 쓰여서 따로 둔다. 처음 백업할 때 정한다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_id: Option<String>,
     #[serde(skip)]
     pub folder: PathBuf,
 }
@@ -67,12 +70,16 @@ impl Store {
         Self { paths, http }
     }
 
-    pub fn list(&self) -> Vec<ServerInfo> {
+    pub fn folders(&self) -> Vec<PathBuf> {
         let Ok(entries) = fs::read_dir(self.paths.servers()) else { return vec![] };
         let mut folders: Vec<_> = entries.flatten().map(|e| e.path()).collect();
         folders.sort();
+        folders
+    }
+
+    pub fn list(&self) -> Vec<ServerInfo> {
         // 손상된 항목 하나 때문에 나머지 서버까지 숨기지 않는다.
-        folders.into_iter().filter_map(load).collect()
+        self.folders().into_iter().filter_map(load).collect()
     }
 
     pub async fn create(
@@ -114,6 +121,7 @@ impl Store {
             java_release,
             memory_mb: request.memory_mb,
             pending_whitelist: vec![request.owner_nickname.trim().to_owned()],
+            backup_id: None,
             folder: folder.path().to_owned(),
         };
         save(&info)?;
@@ -151,7 +159,7 @@ impl Store {
             done += size;
             progress(done as f64 / total as f64);
         }
-        let copy = ServerInfo { name, folder: target.path().to_owned(), ..info.clone() };
+        let copy = ServerInfo { name, backup_id: None, folder: target.path().to_owned(), ..info.clone() };
         update_motd(&copy.folder, &info.name, &copy.name)?;
         save(&copy)?;
         target.keep();
@@ -169,7 +177,7 @@ impl Store {
     }
 }
 
-fn load(folder: PathBuf) -> Option<ServerInfo> {
+pub(crate) fn load(folder: PathBuf) -> Option<ServerInfo> {
     let text = live_file::read(&folder.join(INFO), |t| Some(t.to_owned())).ok()?;
     let info: ServerInfo = serde_json::from_str(&text).ok()?;
     Some(ServerInfo { folder, ..info })
@@ -290,13 +298,7 @@ fn collect(folder: &Path, folders: &mut Vec<PathBuf>, files: &mut Vec<(PathBuf, 
         let entry = entry?;
         let kind = entry.file_type()?;
         if kind.is_symlink() {
-            return Err(Friendly::new(
-                format!(
-                    "서버 폴더 안에 다른 곳을 가리키는 링크({})가 있어 복제할 수 없습니다.",
-                    entry.file_name().display()
-                ),
-                "링크 대신 실제 폴더를 넣은 뒤 다시 시도하세요.",
-            ));
+            return Err(has_link(&entry.file_name().display().to_string()));
         }
         if kind.is_dir() {
             folders.push(entry.path());
@@ -306,6 +308,13 @@ fn collect(folder: &Path, folders: &mut Vec<PathBuf>, files: &mut Vec<(PathBuf, 
         }
     }
     Ok(())
+}
+
+pub(crate) fn has_link(path: &str) -> Friendly {
+    Friendly::new(
+        format!("서버 폴더 안에 다른 곳을 가리키는 링크({path})가 있어 복사할 수 없습니다."),
+        "링크 대신 실제 폴더를 넣은 뒤 다시 시도하세요.",
+    )
 }
 
 pub fn slug(name: &str) -> String {
@@ -368,6 +377,7 @@ mod tests {
             java_release: 25,
             memory_mb: 1536,
             pending_whitelist: vec!["Steve".into()],
+            backup_id: Some("0123".into()),
             folder,
         };
         save(&info).unwrap();
@@ -424,6 +434,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let copy = store.duplicate(&info, |_| {}, &cancel).unwrap();
         assert_eq!((copy.name.as_str(), property(&copy, "motd").as_str()), ("A (복사본)", "A (복사본)"));
+        assert_eq!(copy.backup_id, None, "복제본이 원본의 백업을 함께 쓰면 안 됨");
         assert_eq!(store.duplicate(&info, |_| {}, &cancel).unwrap().name, "A (복사본 2)");
         fs::write(copy.folder.join("world/region/r.0.0.mca"), "changed").unwrap();
         assert_eq!(fs::read_to_string(info.folder.join("world/region/r.0.0.mca")).unwrap(), "original");
