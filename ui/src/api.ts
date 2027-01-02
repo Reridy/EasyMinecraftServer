@@ -87,6 +87,7 @@ export const api = {
   duplicate: forServer("duplicate"),
   delete: (id: string, withBackups: boolean) => invoke<void>("delete", { id, withBackups }),
   backups: forServer<{ items: Backup[]; total: number }>("backups"),
+  deleteBackup: (id: string, file: string) => invoke<void>("delete_backup", { id, file }),
   backUp: (id: string, name: string) => invoke<void>("back_up", { id, name }),
   online: forServer<number | null>("online"),
   restore: (id: string, file: string, everything: boolean, restart: boolean) =>

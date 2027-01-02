@@ -81,7 +81,12 @@ export class BackupPanel {
         h("span", { textContent: [when(backup.time), backup.name].filter(Boolean).join(" · ") }),
         h("small", { textContent: details.join(" · ") }),
       ),
-      button("되돌리기", () => void this.attempt(() => this.confirm(backup))),
+      h(
+        "div",
+        { className: "row" },
+        button("되돌리기", () => void this.attempt(() => this.confirm(backup))),
+        button("삭제", () => this.remove(backup)),
+      ),
     );
   }
 
@@ -89,6 +94,20 @@ export class BackupPanel {
     await this.attempt(async () => {
       await api.backUp(this.view.id, this.name.value);
       this.name.value = "";
+    });
+  }
+
+  private remove(backup: Backup) {
+    showDialog({
+      title: "백업을 삭제할까요?",
+      accept: "휴지통으로 보내기",
+      dangerous: true,
+      body: [
+        h("p", {
+          textContent: `${when(backup.time)}${backup.name ? ` '${backup.name}'` : ""} 백업(${gigabytes(backup.size)})을 삭제합니다.\n지금 월드는 그대로입니다. 디스크 공간은 휴지통을 비워야 늘어납니다.`,
+        }),
+      ],
+      onAccept: () => api.deleteBackup(this.view.id, backup.file),
     });
   }
 

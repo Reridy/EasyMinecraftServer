@@ -100,16 +100,25 @@ async fn duplicate(app: App<'_>, id: String) -> Result<()> {
     app.duplicate(&id).await
 }
 
-#[tauri::command]
-async fn delete(app: App<'_>, window: WebviewWindow, id: String, with_backups: bool) -> Result<()> {
+/// 휴지통 확인 창이 뒤에 숨지 않게 할 앱 창의 핸들.
+fn owner(window: &WebviewWindow) -> isize {
     #[cfg(windows)]
-    let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    return window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     #[cfg(not(windows))]
-    let owner = {
+    {
         let _ = window;
         0
-    };
-    app.delete(&id, owner, with_backups).await
+    }
+}
+
+#[tauri::command]
+async fn delete(app: App<'_>, window: WebviewWindow, id: String, with_backups: bool) -> Result<()> {
+    app.delete(&id, owner(&window), with_backups).await
+}
+
+#[tauri::command]
+async fn delete_backup(app: App<'_>, window: WebviewWindow, id: String, file: String) -> Result<()> {
+    app.delete_backup(&id, &file, owner(&window)).await
 }
 
 #[tauri::command(async)]
@@ -257,6 +266,7 @@ fn main() {
             apply_settings,
             duplicate,
             delete,
+            delete_backup,
             backups,
             back_up,
             online,

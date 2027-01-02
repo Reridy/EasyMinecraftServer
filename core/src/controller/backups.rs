@@ -44,6 +44,31 @@ impl Controller {
         Ok(BackupList { total: items.iter().map(|b| b.size).sum(), items })
     }
 
+    /// 백업 하나를 휴지통으로 보낸다. 확인은 화면이 먼저 받는다.
+    pub async fn delete_backup(&self, id: &str, file: &str, owner: isize) -> Result<()> {
+        let server = self.get(id)?;
+        {
+            let s = server.lock();
+            self.require_open()?;
+            if s.work.is_some() || s.saving.is_some() {
+                return Err(Friendly::new("백업하거나 다른 작업을 하는 중입니다.", "끝난 뒤 다시 시도하세요."));
+            }
+        }
+        // 목록에 있는 이름만 지워, 백업 폴더 밖의 파일을 건드리지 않는다.
+        let dir = self.backup_dir(&server).unwrap_or_default();
+        if backup::list(&dir).iter().any(|b| b.file == file) {
+            recycle::send(&dir.join(file), owner).await.map_err(|_| {
+                Friendly::new(
+                    "백업을 휴지통으로 보내지 못해 그대로 두었습니다.",
+                    "백업 파일을 연 프로그램을 닫고 다시 시도하세요. 백업이 휴지통보다 크면 백업 폴더를 열어 직접 지우세요.",
+                )
+            })?;
+        }
+        server.lock().backups += 1;
+        self.changed.notify_one();
+        Ok(())
+    }
+
     /// 탐색기로 열 백업 폴더.
     pub fn backup_folder(&self, id: &str) -> Result<PathBuf> {
         let dir = self.new_backup_dir(&*self.get(id)?)?;
